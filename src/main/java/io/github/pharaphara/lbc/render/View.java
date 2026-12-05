@@ -223,6 +223,73 @@ public final class View {
                 + " (from " + f.apply(s.min()) + " to " + f.apply(s.max()) + unit + ")");
     }
 
+    // ------------------------------------------------------------------ conversations
+
+    /**
+     * The rule that has to survive the length of a negotiation.
+     *
+     * <p>It is in the tool descriptions too, but a description is read once and
+     * then scrolls out of the window, while this comes back with every message that
+     * is read. That is the whole reason it is here: the place a rule is written
+     * decides whether it is still in view at the turn where it matters.
+     */
+    public static final String ONLY_WHAT_THEY_WROTE =
+            "facts here are only what they wrote to you and what their own photos show."
+            + " Do not state anything else as true.";
+
+    public static List<String> threads(List<io.github.pharaphara.lbc.store.Threads.ThreadInfo> all) {
+        List<String> out = new ArrayList<>();
+        out.add(Text.pad("n", 3, true) + "  " + Text.pad("with", 20, false) + "  "
+                + Text.pad("msgs", 5, true) + "  " + Text.pad("last", 6, true) + "  "
+                + Text.pad("by", 5, false) + "  ad");
+        for (io.github.pharaphara.lbc.store.Threads.ThreadInfo t : all) {
+            String by = "them".equals(t.lastSide()) ? "them"
+                    : "you".equals(t.lastSide()) ? "YOU" : "?";
+            out.add(Text.pad(String.valueOf(t.n()), 3, true) + "  "
+                    + Text.pad(t.who() == null ? "?" : t.who(), 20, false) + "  "
+                    + Text.pad(number(t.messages()), 5, true) + "  "
+                    + Text.pad(hours(t.ageHours()), 6, true) + "  "
+                    + Text.pad(by, 5, false) + "  "
+                    + Text.clip(t.adId() == null ? t.slug() : t.adId(), 30));
+        }
+        return out;
+    }
+
+    /**
+     * One conversation, oldest message first, each one labelled who wrote it.
+     *
+     * <p>Labelled on every line rather than once at the top, because the boundary
+     * of what may be quoted back to somebody is exactly the line between the two,
+     * and a reader skimming for a quote should not have to count turns to find it.
+     */
+    public static List<String> thread(String who, String adId,
+                                      List<io.github.pharaphara.lbc.store.Threads.Message> msgs,
+                                      int offset, int rows) {
+        List<String> out = new ArrayList<>();
+        out.add("with " + (who == null ? "?" : who)
+                + (adId == null ? "" : " | ad " + adId)
+                + " | " + msgs.size() + " messages");
+        int from = Math.max(0, Math.min(offset, msgs.size()));
+        int to = Math.min(msgs.size(), from + Math.max(1, rows));
+        for (io.github.pharaphara.lbc.store.Threads.Message m : msgs.subList(from, to)) {
+            String side = m.mine() ? "YOU " : "them";
+            out.add("[" + m.n() + "] " + side + "  " + (m.at() == null ? "" : m.at()));
+            out.add("    " + Text.clip(m.body(), 4 * WIDTH));
+        }
+        if (to < msgs.size()) {
+            out.add("- more: thread(offset=" + to + ") for the remaining " + (msgs.size() - to));
+        }
+        return out;
+    }
+
+    /** An age in hours or days, for something that is usually hours old. */
+    public static String hours(double h) {
+        if (h < 1) {
+            return Math.max(1, Math.round(h * 60)) + " mn";
+        }
+        return h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " j";
+    }
+
     // ------------------------------------------------------------------ one ad
 
     /**

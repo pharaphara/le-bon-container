@@ -357,6 +357,11 @@ que d'en ouvrir un deuxième.
 | `searches` | Ce qui est sur le disque, et la recherche que les autres outils visent par défaut. |
 | `forget` | Supprime une recherche et ses annonces. |
 | `status` | Comment le conteneur est câblé, et où cliquer si un mur apparaît. |
+| `threads` | Les conversations de la boîte, reconnues par leur forme. |
+| `thread` | Une conversation, tous ses messages, chacun étiqueté qui l'a écrit. |
+| `reply` | Un message dans une conversation qui existe. Un geste, un clic, aucune reprise. |
+| `contact` | Ouvre **une** conversation sur une annonce. Le seul outil plafonné. |
+| `sent` | Tout ce qui est parti d'ici, texte intégral, échecs compris. |
 
 ## Comment ça marche
 
@@ -390,11 +395,24 @@ elle-même, une trentaine d'annonces à la fois, et on pagine par l'URL. C'est p
 lent, un rendu par page, et la réponse le dit en toutes lettres au lieu de faire
 semblant. Passez le contrôle une fois et la voie rapide s'ouvre d'elle-même.
 
+**Et la messagerie ne devine aucun point d'entrée.** C'est la contrainte que ce
+projet s'impose partout, et elle a décidé de toute la conception de cette partie :
+la forme de l'API de messagerie n'a pas été mesurée, donc elle n'est pas écrite
+quelque part en dur. On lit ce que la page rend, on reconnaît les conversations par
+leur **forme** plutôt qu'en suivant un chemin de clés, et on relève les appels que la
+page fait pour elle-même sans jamais en appeler un. Un blob de résultats pèse près
+d'un mégaoctet, donc les annonces sont reconnues dans la page ; une boîte de messages
+tient dans quelques dizaines de conversations, donc la reconnaissance se fait en Java,
+où un échantillon figé peut la fixer. C'est ce seul déplacement qui rend « on ne
+devine pas » et « tout est testable hors ligne » la même phrase.
+
 Et une dernière chose, qui ne tient pas au site : **les numéros ne bougent
 jamais.** Une annonce garde le numéro reçu la première fois qu'on l'a vue.
 `ad(number=7)` désigne la même annonce dix messages plus tard, après deux pages de
-plus et un tri par prix. Cette seule propriété rend supportable une longue
-conversation avec une place de marché.
+plus et un tri par prix. Une conversation et un message aussi, et pour une raison de
+plus : une boîte est listée du plus récent au plus ancien, donc une position veut dire
+autre chose chaque fois que quelqu'un vous écrit. Cette seule propriété rend
+supportable une longue conversation avec une place de marché.
 
 ## Les catégories sont mesurées, pas recopiées
 
@@ -479,6 +497,90 @@ C'est le défaut contre lequel ce projet est bâti. Un tableau qui a perdu un ti
 ses lignes sans le dire se lit exactement comme un marché étroit, et un assistant
 n'a aucun moyen de faire la différence.
 
+## La messagerie, et ce qu'elle refuse de faire
+
+Un assistant peut lire ses conversations et répondre dedans, assez bien pour mener
+seul une négociation sur un objet. C'est la partie du projet qui écrit à de vraies
+personnes, donc c'est la seule qui soit construite à partir d'échecs plutôt qu'à
+partir d'une idée.
+
+**Profondeur, pas largeur.** Beaucoup d'échanges dans une même conversation, c'est
+une négociation. Beaucoup de conversations ouvertes avec des inconnus, c'est du
+spam, et aucun réglage de ce conteneur n'en fera autre chose. Le plafond est donc
+sur les conversations **ouvertes** et jamais sur les réponses : trois par jour, et
+jamais deux fois la même annonce. Un second message sur une annonce déjà contactée
+est une réponse. Le compteur est un fichier qui ne fait que grandir, donc redémarrer
+ne rend pas un essai gratuit, et il compte les **tentatives** et non les
+confirmations : un message qui a peut-être atteint quelqu'un compte comme un message
+parti.
+
+**Trois niveaux, et celui qui est livré envoie.**
+
+| niveau | `threads` `thread` `sent` | `reply` | `contact` |
+|---|---|---|---|
+| `read` | oui | non | non |
+| `reply` | oui | oui | non |
+| `full` (**livré**) | oui | oui | oui, dans la limite du plafond |
+
+C'est un choix, pas un oubli : un outil fait pour négocier et livré muet ne négocie
+pas. `read` est là pour qui veut l'inverse. Aucun niveau n'achète, ne paie ni ne
+touche un bouton d'achat, parce qu'aucun code ici ne le fait. Et techniquement, le
+niveau n'est pas un `if` qu'on peut oublier : la méthode qui tape dans la page exige
+une permission que seul le portillon fabrique, un test vérifie qu'il n'existe qu'un
+seul endroit où du texte est tapé, et au niveau `read` le navigateur n'est pas même
+démarré.
+
+**Un envoi n'est un envoi qu'une fois recompté.** Trois choses ont été mesurées sur
+une vraie négociation, en septembre 2026, et chacune a coûté quelque chose.
+
+Un second processus qui se rattache au même navigateur expire au bout de vingt
+secondes, puis de quatre-vingt-dix. Il n'y a donc pas de second processus : l'envoi
+passe par la session déjà ouverte, comme un geste humain.
+
+Un clic visé par **position** est tombé à côté du bouton, parce que la zone de
+saisie grandit avec un texte long et pousse la page vers le bas. Le message était
+parfaitement tapé et rien n'est parti. Le bouton est donc trouvé par son **nom
+accessible**, et un test interdit au dépôt les verbes qui permettraient de revenir à
+une position.
+
+D'où la suite : après le clic, la conversation est relue et les messages sont
+recomptés. `reply` réclame pour cela le compte que `thread` vient de vous donner, et
+refuse si ce compte a bougé. Ce n'est pas une politesse, c'est ce qui rend « toujours
+relire avant de réessayer » **arithmétique** : si un envoi précédent est réellement
+parti, le compte a bougé, et la reprise est refusée par une soustraction.
+
+Les issues portent chacune un nom. `not_sent`, rien n'est parti. `duplicate`, c'est
+parti deux fois, et c'est la panne coûteuse : l'interlocuteur lit de l'empressement,
+et ça ne se rattrape pas. `unconfirmed`, on ne sait pas. Tout ce qui n'est pas clair
+se résout vers « c'est peut-être parti » et jamais vers « réessaie », parce que l'une
+de ces deux erreurs se paie devant une vraie personne et l'autre coûte un coup d'œil.
+
+**Le registre ne se réécrit pas.** Chaque tentative laisse deux lignes sous un même
+identifiant : une avant que quoi que ce soit soit tapé, une après la relecture. Une
+tentative sans ligne d'issue est donc le procès-verbal honnête de « ça a cliqué et on
+n'a jamais su », ce qui est exactement ce qu'on veut trouver après un plantage. Le
+texte intégral y est, jamais tronqué : les mots exacts sont tout le levier d'une
+négociation, et un relevé raccourci de ce qu'on a dit à un inconnu n'est pas un
+relevé.
+
+**Et une boîte illisible n'est pas une boîte vide.** `threads` rend trois réponses
+distinctes : des conversations reconnues, une boîte reconnue et vide, ou une page
+que personne n'a su lire, celle-là avec les clés que la page exposait. Vu de
+l'extérieur, une boîte vide et une page illisible se ressemblent exactement et
+veulent dire le contraire ; les confondre serait la pire erreur que cet outil puisse
+commettre, parce que tous les chiffres qui suivent seraient faux sans en avoir l'air.
+Un test l'interdit nommément.
+
+**Ce qui reste honnêtement à mesurer.** Le geste d'envoi a été mesuré en septembre
+2026 contre le navigateur d'un autre outil, pas dans ce conteneur. Les noms de
+boutons et la forme des pages de messagerie sont donc rassemblés en tête d'un seul
+fichier, chacun commenté comme tel, et chaque lecteur rend les clés et les noms qu'il
+a réellement vus quand il ne reconnaît pas une page. Une passe de quelques appels
+avec une session connectée suffit à les figer, et `threads(debug=true)` écrit les
+données de la page sur le disque pour ça. D'ici là, rien n'appelle d'URL que personne
+n'a vue : `status` écrit les appels que la page de messagerie fait pour elle-même, et
+ne les appelle jamais.
+
 ## Ce qu'il faut pour le faire tourner
 
 Mesuré, pas estimé, sur une machine à six cœurs.
@@ -518,9 +620,40 @@ pour qui se rattache à son propre navigateur : elle enlève 520 Mo d'un coup.
 
 ## Configuration
 
-Tout a une valeur par défaut qui fonctionne. On ne règle que ce dont on a besoin,
-dans `compose.yaml` pour le conteneur, en variables d'environnement pour une
-installation Windows.
+Tout a une valeur par défaut qui fonctionne. On ne règle que ce dont on a besoin.
+
+**Dans le conteneur**, dans `compose.yaml`, en variables d'environnement.
+
+**Sur un poste Windows ou Mac**, dans un fichier, parce qu'une variable
+d'environnement est la bonne façon de régler un conteneur et une mauvaise façon de
+régler une application qu'on lance au double-clic. En poser une pour une `.app`
+ouverte depuis le Finder est franchement pénible. Le fichier s'appelle
+`settings.yaml` et il est à côté du profil et des recherches, là où cette
+application range déjà ce qui lui appartient :
+
+| | Où mettre `settings.yaml` |
+|---|---|
+| Windows | `%LOCALAPPDATA%\le-bon-container\settings.yaml` |
+| macOS | `~/Library/Application Support/le-bon-container/settings.yaml` |
+| Linux | `~/.local/share/le-bon-container/settings.yaml` |
+
+Il n'existe pas au départ, et son absence ne gêne rien. Les noms sont ceux du
+tableau ci-dessous sans le préfixe, en minuscules et avec des tirets :
+
+```yaml
+lbc:
+  autonomy: read          # une boîte en lecture seule
+  talk:
+    threads-per-day: 1
+  pace:
+    call-min-ms: 3000
+```
+
+Et une variable d'environnement l'emporte toujours sur le fichier, **réglage par
+réglage** : le fichier sert à ce qu'on veut à chaque fois, la variable à la fois où
+l'on veut autre chose. Régler `autonomy` dans le fichier et lancer une fois avec
+`LBC_AUTONOMY=full` fait exactement ce qu'on espère, et les autres valeurs du
+fichier restent en place.
 
 | Variable | Défaut | Ce que c'est |
 |---|---|---|
@@ -540,6 +673,10 @@ installation Windows.
 | `LBC_PACE_PAGES_MAX` | `20` | Butée dure sur le nombre de pages par collecte. |
 | `LBC_PACE_RENDERED_PAGES_MAX` | `3` | Pages par appel sur la voie lente. |
 | `LBC_MAX_ADS` | `2000` | Butée dure sur le nombre d'annonces par recherche. |
+| `LBC_AUTONOMY` | `full` | Ce que la messagerie peut faire : `read`, `reply` ou `full`. La valeur livrée envoie. |
+| `LBC_TALK_THREADS_PER_DAY` | `3` | Conversations **ouvertes** par jour. Jamais un plafond sur les réponses. |
+| `LBC_TALK_CONFIRM_WAIT_MS` | `15000` | Combien de temps relire une conversation avant de déclarer un envoi non confirmé. |
+| `LBC_TALK_QUIET_MINUTES` | `60` | En dessous, répondre est signalé et non refusé. |
 | `SERVER_PORT` | `8788` | Le port d'écoute de MCP, en HTTP. |
 
 Et un seul argument en ligne de commande, `--stdio`, qui remplace le serveur HTTP
@@ -581,6 +718,28 @@ faire tourner le conteneur ailleurs tout en sortant de chez vous.
 C'est l'objet brut qui est stocké, pas une vue compacte. La description complète y
 est de toute façon, et recalculer la vue à la lecture évite des colonnes périmées le
 jour où la formule change.
+
+Les conversations vivent à côté, dans `/data/.talk`, et pas dans une recherche : une
+conversation survit à la recherche qui a trouvé l'annonce, et oublier une recherche ne
+doit pas l'emporter avec elle.
+
+```
+/data/.talk/
+  opened.tsv      date, heure, annonce, conversation. En ajout seul, et c'EST le compteur du jour.
+  sent.jsonl      toute tentative, confirmée ou non, texte intégral. En ajout seul.
+  convos.tsv      le registre numéro vers conversation, et c'est pourquoi les numéros ne bougent pas
+  learned.json    les appels que la page de messagerie fait pour elle-même. Jamais appelés.
+  <conversation>/
+    thread.json     l'annonce, l'interlocuteur, l'adresse, l'état de la dernière lecture
+    messages.jsonl  une ligne par message, numérotée, avec qui l'a écrit
+    seen.tsv        clé de message vers numéro
+```
+
+Le compteur du jour n'est jamais stocké comme un nombre : il est compté à la lecture
+des lignes d'un fichier qui ne fait que grandir. Un compte dérivé ne peut pas dériver,
+ne peut pas être compté deux fois par un plantage entre deux écritures, et survit à un
+redémarrage gratuitement. Exactement le raisonnement qui fait que `seen.tsv` **est** la
+numérotation au lieu d'en être un cache.
 
 **La cadence se règle dans le compose.** Ce sont les nombres qui décident si le
 site vous voit comme un visiteur ou comme une nuisance. Les valeurs par défaut
@@ -628,14 +787,23 @@ de 204 Mo à 35 Mo.
 
 ## Feuille de route
 
-**La messagerie par MCP**, en lecture et en réponse, pour qu'un assistant puisse
-mener seul une négociation sur un objet. La ligne à tenir est la profondeur contre
-la largeur : beaucoup d'échanges dans un même fil, c'est une négociation ; beaucoup
-de fils ouverts avec des inconnus, c'est du spam. Les plafonds porteront donc sur
-les fils ouverts par jour et non sur les réponses, l'autonomie sera un niveau
-explicite et non un défaut, tout ce qui part sera journalisé, et la règle selon
-laquelle un assistant n'énonce jamais un fait faux a sa place dans la description
-de l'outil, là où elle sera vraiment lue.
+**Finir de mesurer la messagerie.** Elle est là, et la partie qui se mesure sans le
+site est éprouvée hors ligne. Ce qui reste demande une session connectée : la forme
+exacte des pages de messagerie, le nom de la zone de saisie, et si un premier message
+part bien du formulaire de l'annonce. Tout est rassemblé en tête d'un fichier et
+chaque lecteur rend ce qu'il a vu quand il ne reconnaît pas une page, donc c'est une
+passe de quelques appels et non un chantier.
+
+Une note sur un revirement, parce qu'il vaut mieux le dire que le laisser découvrir :
+cette feuille de route annonçait que l'autonomie serait « un niveau explicite et non
+un défaut ». Le niveau livré envoie. Un outil fait pour négocier et livré muet ne
+négocie pas, et la friction serait retombée sur la seule personne qui avait déjà
+décidé. Le plafond sur les conversations ouvertes s'est resserré en échange, parce que
+c'est désormais la seule barrière devant l'irréversible.
+
+**Paginer une boîte** au-delà de ce qu'un seul rendu porte, une fois que l'appel que
+la page fait pour elle-même aura été réellement observé. Et **les pièces jointes et
+les photos** d'une conversation, qui ne sont pas lues du tout aujourd'hui.
 
 **Alléger l'image.** 2,2 Go, c'est le prix d'un vrai navigateur, mais une
 partie se récupère. Une variante sans visualiseur enlève 520 Mo pour qui se
@@ -658,6 +826,14 @@ L'accès automatisé est contraire aux conditions d'utilisation du site, donc ce
 vous en faites vous regarde. Gardez-le pour vos propres recherches et vos propres
 conversations : il n'existe délibérément aucun moyen d'écrire à plusieurs personnes
 à la fois, et il n'y en aura jamais.
+
+Cette phrase était une intention tant que la messagerie n'existait pas. Maintenant
+qu'elle existe, trois choses la tiennent : une conversation par annonce et pour
+toujours, un plafond sur les conversations ouvertes et non sur les réponses, et
+aucune boucle dans le chemin d'envoi, ce qu'un test vérifie. Et une règle qu'aucun
+code ne peut tenir à votre place, écrite là où un assistant la relit à chaque tour :
+on n'énonce jamais un fait faux. Les seuls faits d'une négociation sont ce que
+l'autre vous a écrit et ce que montrent ses propres photos.
 
 ## Licence
 

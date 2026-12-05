@@ -32,6 +32,24 @@ services:
       LBC_PACE_RENDERED_PAGES_MAX: 3      # pages per call on the slow way in
       LBC_MAX_ADS: 2000                   # hard stop on ads per search
 
+      # What the messaging tools may do. "read" reads and sends nothing. "reply"
+      # also answers in a conversation that already exists. "full", which is what
+      # ships, also opens a conversation about an ad. It sends out of the box on
+      # purpose: a tool built to negotiate and shipped mute does not negotiate. Set
+      # it to read if you would rather have a mailbox you can only look at. No level
+      # buys, pays or touches a purchase button, because no code in here does.
+      LBC_AUTONOMY: full
+      # New conversations that may be OPENED in a day. The cap is here and never on
+      # replies, which is the whole line: many messages in one conversation is a
+      # negotiation, many conversations with strangers is spam. Counted from a file
+      # that only grows, so restarting does not hand back a free one.
+      LBC_TALK_THREADS_PER_DAY: 3
+      # How long to keep re-reading a conversation before calling a send unconfirmed.
+      LBC_TALK_CONFIRM_WAIT_MS: 15000
+      # Under this, replying is flagged in the answer and not refused. Frequency is
+      # how a counterpart judges interest, and one of them said so in writing.
+      LBC_TALK_QUIET_MINUTES: 60
+
       # How the browser is driven. "attach" starts an ordinary desktop browser and
       # talks to it, which is the only way it does not announce being automated.
       # "launch" lets the library start it instead, which is simpler and louder.

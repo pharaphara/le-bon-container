@@ -27,7 +27,19 @@ public class LbcException extends RuntimeException {
         /** The data directory is not writable. Do not write somewhere else. */
         DISK,
         /** The browser is unreachable. */
-        BROWSER
+        BROWSER,
+        /** The autonomy level does not allow this gesture. Not a fault: a setting. */
+        AUTONOMY,
+        /** The daily cap on conversations opened is reached. Replies are never capped. */
+        CAP,
+        /**
+         * A send a re-read did not confirm.
+         *
+         * <p>It may well have landed, so this means stop and look, never send again.
+         * Measured: a send once typed perfectly and sent nothing, and the opposite
+         * mistake, sending twice, is the one a counterpart actually notices.
+         */
+        UNCONFIRMED
     }
 
     private final Kind kind;

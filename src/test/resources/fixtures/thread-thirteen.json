@@ -1,0 +1,38 @@
+{
+  "pageName": "messaging-thread",
+  "conversation": {
+    "id": "c-7781",
+    "ad_id": "1000000001",
+    "url": "/messagerie/c-7781",
+    "partner": {"name": "Camille"},
+    "last_message_at": "2026-03-10 18:00:00",
+    "messages": [
+      {"id": "m-1", "created_at": "2026-03-02 17:20:00", "is_me": true,
+       "body": "Bonjour, votre table est-elle toujours disponible ? Je regarde sans urgence. Depuis quand l'avez-vous ? Merci"},
+      {"id": "m-2", "created_at": "2026-03-02 17:21:00", "is_me": false,
+       "body": "Bonjour, oui toujours disponible. On l'a depuis six ans, on déménage et elle ne rentre pas dans le nouveau salon."},
+      {"id": "m-3", "created_at": "2026-03-02 17:55:00", "is_me": true,
+       "body": "Merci pour votre réponse. Sur la deuxième photo on dirait une marque sur le plateau, côté fenêtre. Est-ce une rayure ou un reflet ?"},
+      {"id": "m-4", "created_at": "2026-03-02 17:57:00", "is_me": false,
+       "body": "C'est une petite rayure, elle part presque au ciré. Le reste est impeccable."},
+      {"id": "m-5", "created_at": "2026-03-03 11:43:00", "is_me": true,
+       "body": "D'accord, merci pour la franchise. Les rallonges sont-elles fournies, et pourriez-vous me donner la longueur une fois ouverte ?"},
+      {"id": "m-6", "created_at": "2026-03-03 19:02:00", "is_me": false,
+       "body": "Oui les deux rallonges sont là. Ouverte elle fait 2 m 40, fermée 1 m 60."},
+      {"id": "m-7", "created_at": "2026-03-04 08:31:00", "is_me": true,
+       "body": "Parfait, merci pour ces précisions. Je regarde encore un peu et je vous redis d'ici quelques jours. Bonne journée"},
+      {"id": "m-8", "created_at": "2026-03-06 09:30:00", "is_me": true,
+       "body": "Bonjour, j'ai bien réfléchi, votre table me conviendrait. Pour être transparent sur le prix : avec la rayure dont vous m'avez parlé et six ans d'usage, je vous propose 280 €, en espèces, enlèvement chez vous un soir de semaine. Dites-moi ce que vous en pensez, sans urgence."},
+      {"id": "m-9", "created_at": "2026-03-06 20:14:00", "is_me": false,
+       "body": "Non désolé c'est trop bas, elle est en très bon état."},
+      {"id": "m-10", "created_at": "2026-03-07 09:52:00", "is_me": true,
+       "body": "Pas de souci, je comprends. À quel prix seriez-vous prêt à la laisser ? Sans urgence de mon côté."},
+      {"id": "m-11", "created_at": "2026-03-07 09:54:00", "is_me": false,
+       "body": "Je peux faire un geste mais pas plus : 370 euros dernier prix."},
+      {"id": "m-12", "created_at": "2026-03-07 09:56:00", "is_me": false,
+       "body": "Et je vous garde les rallonges avec, bien sûr."},
+      {"id": "m-13", "created_at": "2026-03-10 18:00:00", "is_me": true,
+       "body": "Merci pour le geste, je l'apprécie. 370 € dépasse mon budget ; mon offre à 300 € reste valable si vous ne trouvez pas preneur, n'hésitez pas à me recontacter. Bonne continuation"}
+    ]
+  }
+}

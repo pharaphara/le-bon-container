@@ -1,0 +1,535 @@
+package io.github.pharaphara.lbc.site;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.LoadState;
+import com.microsoft.playwright.options.WaitUntilState;
+import io.github.pharaphara.lbc.Json;
+import io.github.pharaphara.lbc.LbcException;
+import io.github.pharaphara.lbc.browser.Browser;
+import io.github.pharaphara.lbc.config.LbcProperties;
+import io.github.pharaphara.lbc.render.Text;
+import org.springframework.stereotype.Component;
+
+/**
+ * Reading a mailbox, and sending exactly one message at a time.
+ *
+ * <p>Everything here goes through the one browser lock, like every other page this
+ * tool touches, so nothing can navigate the tab halfway through a gesture. And
+ * there is one way in, deliberately: the page is read and the composer is typed
+ * into, as a person would. No endpoint is called, because none has been measured,
+ * and a url nobody has seen is not something this project ships.
+ *
+ * <p>The send is the only thing in this whole tool that cannot be undone, and it is
+ * built from four failures that were paid for on a real negotiation in September
+ * 2026.
+ *
+ * <ol>
+ *   <li>A second process attaching to the same browser timed out at twenty seconds
+ *       and then at ninety. So there is no second process: this talks to the
+ *       browser the application already holds.</li>
+ *   <li>A click aimed at a button by its position landed beside it, because the
+ *       composer grows with a long text and pushes the page down. The message was
+ *       typed perfectly and nothing was sent. So the button is found by its
+ *       accessible name, never by an index.</li>
+ *   <li>Which is why a send is not a send until a re-read confirms it. Counting the
+ *       messages before and after is the only thing that actually knows.</li>
+ *   <li>And the expensive failure is not the one that fails. It is sending twice:
+ *       the counterpart reads eagerness, and that cannot be taken back. Every
+ *       confirmed send in that journal is noted "one copy only", and so is this.</li>
+ * </ol>
+ */
+@Component
+public class Messages {
+
+    // ------------------------------------------------------------------ not measured here
+
+    /*
+     * Everything in this block was measured in September 2026 against the browser
+     * of another tool, and has NOT been re-measured inside this container. It is
+     * gathered here, named, so that one live pass fixes it in one place instead of
+     * sending somebody hunting through the file. Every reader below reports the keys
+     * and the names it actually saw when it does not recognise a page, which is what
+     * makes that pass short.
+     */
+
+    /** The mailbox. Measured: this is where the conversations were listed. */
+    static final String MAILBOX_URL = "https://www.leboncoin.fr/messagerie";
+
+    /** One conversation, by the site's own id. The shape of the path is from 2026. */
+    static final String CONVERSATION_URL = MAILBOX_URL + "/";
+
+    /** An ad's own page, which is where a first message was sent from, 14/09/2026. */
+    static final String AD_URL = "https://www.leboncoin.fr/vi/";
+
+    /** What the button that opens a first message was called. */
+    static final List<String> CONTACT_NAMES = List.of(
+            "Contacter", "Envoyer un message", "Message", "Contacter le vendeur");
+
+    /** How long to wait between two re-reads while confirming. */
+    private static final long RECHECK_MS = 1_500;
+
+    // ------------------------------------------------------------------ the answers
+
+    /**
+     * Permission to make one gesture.
+     *
+     * <p>The only way to get one is {@link #permit}, and {@link #send} cannot be
+     * called without one. That is what makes the read level structurally unable to
+     * send rather than merely discouraged from it: there is no path to the composer
+     * that does not pass through the gate, and a test keeps it that way.
+     */
+    public record Permit(String kind, String autonomy) {
+    }
+
+    /**
+     * What a page offered to type into and to click.
+     *
+     * @param holds what the first box currently contains, which is how a send
+     *              checks that the text landed before it clicks anything
+     */
+    public record Composer(boolean found, String box, String button, String holds,
+                           List<String> boxes, List<String> buttons) {
+    }
+
+    /** Where a re-read left things. */
+    public record Confirmation(String state, int before, int after, String note) {
+    }
+
+    /** One attempt, and what became of it. */
+    public record Sent(String state, int before, int after, long tookMs, String note,
+                       List<String> names) {
+
+        public boolean ok() {
+            return "ok".equals(state);
+        }
+    }
+
+    /** A reading, plus what the page exposed on the way. */
+    public record Read(Shapes.Reading reading, Map<String, Object> props, int pruned) {
+    }
+
+    /** The page's own data, before anything has been made of it. */
+    private record Raw(Map<String, Object> props, int pruned) {
+    }
+
+    private final Browser browser;
+    private final LbcProperties props;
+
+    public Messages(Browser browser, LbcProperties props) {
+        this.browser = browser;
+        this.props = props;
+    }
+
+    // ------------------------------------------------------------------ the gate
+
+    /**
+     * The only maker of a permit.
+     *
+     * <p>An unknown level throws rather than falling through to something
+     * permissive. A setting nobody recognises must never be the one that opens the
+     * door.
+     */
+    public static Permit permit(String autonomy, String kind) {
+        String level = autonomy == null ? "" : autonomy.trim().toLowerCase(Locale.ROOT);
+        boolean known = List.of("read", "reply", "full").contains(level);
+        if (!known) {
+            throw new LbcException(LbcException.Kind.AUTONOMY,
+                    "autonomy is set to \"" + autonomy + "\", which is not a level",
+                    "it is read, reply or full. Nothing is sent until it says one of those.");
+        }
+        if ("read".equals(level)) {
+            throw new LbcException(LbcException.Kind.AUTONOMY,
+                    "autonomy is \"read\", so nothing is sent",
+                    "reading works as usual. Set lbc.autonomy to reply to answer in a"
+                            + " conversation that exists, or full to open one as well.");
+        }
+        if ("contact".equals(kind) && "reply".equals(level)) {
+            throw new LbcException(LbcException.Kind.AUTONOMY,
+                    "autonomy is \"reply\", so a new conversation is not opened",
+                    "replying in the conversations that already exist works. Opening one"
+                            + " means writing to somebody who has not written to you, which"
+                            + " is what full is for.");
+        }
+        return new Permit(kind, level);
+    }
+
+    // ------------------------------------------------------------------ reading
+
+    /** The mailbox, read from what the page renders. */
+    public Read inbox() {
+        return browser.with(page -> {
+            park(page, MAILBOX_URL);
+            Raw raw = read(page);
+            return new Read(Shapes.inbox(raw.props()), raw.props(), raw.pruned());
+        });
+    }
+
+    /** One conversation. */
+    public Read thread(String url) {
+        return browser.with(page -> {
+            park(page, url);
+            Raw raw = read(page);
+            return new Read(Shapes.thread(raw.props()), raw.props(), raw.pruned());
+        });
+    }
+
+    /** What a page offers to type into. Reads only, types nothing. */
+    public Composer probe(String url) {
+        return browser.with(page -> {
+            park(page, url);
+            return composer(page);
+        });
+    }
+
+    private Raw read(Page page) {
+        Map<String, Object> raw = Json.map(page.evaluate(Js.NEXT_DATA));
+        Double pruned = io.github.pharaphara.lbc.store.Ads.num(raw.get("pruned"));
+        Map<String, Object> pp = raw.get("props") == null ? Map.of() : Json.map(raw.get("props"));
+        return new Raw(pp, pruned == null ? 0 : pruned.intValue());
+    }
+
+    /** One look at the page, which is both what to type into and what it holds. */
+    private Composer composer(Page page) {
+        Map<String, Object> raw = Json.map(page.evaluate(Js.COMPOSER));
+        List<String> boxes = new ArrayList<>();
+        String holds = "";
+        for (Object o : Json.list(raw.get("boxes"))) {
+            Map<String, Object> box = Json.map(o);
+            Object n = box.get("name");
+            if (boxes.isEmpty()) {
+                Object v = box.get("value");
+                holds = v == null ? "" : String.valueOf(v);
+            }
+            boxes.add(n == null ? "" : String.valueOf(n));
+        }
+        List<String> buttons = new ArrayList<>();
+        for (Object o : Json.list(raw.get("buttons"))) {
+            buttons.add(String.valueOf(o));
+        }
+        return new Composer(!boxes.isEmpty(), boxes.isEmpty() ? null : boxes.get(0),
+                namedSendButton(buttons), holds, boxes, buttons);
+    }
+
+    /**
+     * The send button, by name, in the order the names were measured.
+     *
+     * <p>By name and never by index. A positional click is what once landed beside
+     * the button, and a test bans the verbs that would allow one back in.
+     */
+    private String namedSendButton(List<String> buttons) {
+        return named(buttons, props.talk().sendButtonNames());
+    }
+
+    /** The first button whose name matches one we are looking for, in that order. */
+    private static String named(List<String> buttons, List<String> wanted) {
+        for (String want : wanted) {
+            for (String seen : buttons) {
+                if (seen.equalsIgnoreCase(want)) {
+                    return seen;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Give the page a moment to put a form on screen, which is not a page load. */
+    private static void settle() {
+        sleep(2_000);
+    }
+
+    // ------------------------------------------------------------------ sending
+
+    /**
+     * Type one message, click once, then count.
+     *
+     * <p>All of it under one lock, in one pass, with no loop and no retry. The
+     * checks that can refuse all run before anything is typed, so a refusal leaves
+     * the conversation exactly as it was.
+     *
+     * @param permit proof that the autonomy level allows this. Unused as a value,
+     *               and that is the point: it cannot be called without one.
+     * @param seen   the message count the caller read a moment ago. If the thread
+     *               has moved since, this refuses rather than writing into a
+     *               conversation nobody has read.
+     * @param dry    run every check, find the composer and the button, send nothing.
+     */
+    public Sent send(Permit permit, String url, String text, int seen, boolean dry) {
+        return gesture(permit, url, text, seen, dry, null);
+    }
+
+    /**
+     * Open a conversation about an ad, from the ad's own page.
+     *
+     * <p>One extra click than a reply, and that is the whole difference in the
+     * machinery: the form has to be opened before there is anything to type into.
+     * Everything after that is the same single path, so there is still exactly one
+     * place in this file where text is typed.
+     */
+    public Sent contact(Permit permit, String adId, String text, boolean dry) {
+        // No count to compare against: a conversation that does not exist yet has no
+        // messages, so there is nothing for the token to protect and -1 says so.
+        return gesture(permit, adUrl(adId), text, -1, dry, CONTACT_NAMES);
+    }
+
+    private Sent gesture(Permit permit, String url, String text, int seen, boolean dry,
+                         List<String> openWith) {
+        if (permit == null) {
+            throw new LbcException(LbcException.Kind.AUTONOMY, "no permission to send");
+        }
+        if (text == null || text.isBlank()) {
+            throw new LbcException(LbcException.Kind.NOT_FOUND, "there is no message to send");
+        }
+        long started = System.currentTimeMillis();
+        return browser.with(page -> {
+            park(page, url);
+
+            if (openWith != null) {
+                Composer onThePage = composer(page);
+                String opener = named(onThePage.buttons(), openWith);
+                if (opener == null) {
+                    return new Sent("contact_button_not_found", 0, 0, took(started),
+                            "no button on this ad is named any of "
+                            + String.join(", ", openWith) + ", so nothing was typed. Buttons"
+                            + " the page does have: "
+                            + String.join(" | ", onThePage.buttons()), onThePage.buttons());
+                }
+                if (dry) {
+                    return new Sent("dry", 0, 0, took(started),
+                            "the contact button is \"" + opener + "\" and it was not clicked."
+                            + " Nothing was sent.", onThePage.buttons());
+                }
+                Walls.click(page.getByRole(AriaRole.BUTTON,
+                        new Page.GetByRoleOptions().setName(opener)).first());
+                settle();
+            }
+
+            Shapes.Reading before = Shapes.thread(read(page).props());
+
+            // A reading that cannot tell our messages from theirs cannot confirm a
+            // send, and a send that cannot be confirmed is the one thing this refuses
+            // to do. So it stops here, before anything is typed. A brand new
+            // conversation is the one exception: it has no messages to count yet, and
+            // that is not the same thing as a page nobody can read.
+            if (!before.countable() && openWith == null) {
+                return new Sent(before.state(), before.count(), before.count(),
+                        took(started), "the conversation could not be read well enough to"
+                        + " count our own messages, so nothing was typed. Missing: "
+                        + String.join(", ", before.missing()) + ". Keys the page exposed: "
+                        + String.join(", ", before.keys()), List.of());
+            }
+            int now = before.countable() ? before.count() : 0;
+
+            // The token. This is what makes "never retry blind" arithmetic instead of
+            // advice: if an earlier send actually landed, the count moved, and the
+            // retry is refused by subtraction rather than by good intentions.
+            if (seen >= 0 && seen != now) {
+                return new Sent("thread_moved", now, now, took(started),
+                        "the conversation had " + seen + " messages when you read it and has "
+                        + now + " now, so nothing was typed. Read it again: something arrived.",
+                        List.of());
+            }
+
+            Shapes.Msg last = before.countable() ? before.last() : null;
+            if (last != null && last.mine()
+                    && Text.squeeze(last.body()).equals(Text.squeeze(text))) {
+                return new Sent("already_sent", now, now, took(started),
+                        "this exact message is already the last one in the conversation, so"
+                        + " nothing was typed. Sending twice is the failure a counterpart"
+                        + " actually notices.", List.of());
+            }
+
+            Composer found = composer(page);
+            if (!found.found()) {
+                return new Sent("composer_not_found", now, now, took(started),
+                        "nothing on this page could be typed into, so nothing was typed."
+                        + " Buttons the page does have: " + String.join(" | ", found.buttons()),
+                        found.buttons());
+            }
+            if (found.button() == null) {
+                return new Sent("send_button_not_found", now, now, took(started),
+                        "no button is named any of " + String.join(", ",
+                        props.talk().sendButtonNames()) + ", and a button is never clicked"
+                        + " by position here. Buttons the page does have: "
+                        + String.join(" | ", found.buttons()), found.buttons());
+            }
+            if (dry) {
+                return new Sent("dry", now, now, took(started),
+                        "every check passed and nothing was sent. Composer: \""
+                        + found.box() + "\". Send button: \"" + found.button() + "\".",
+                        found.buttons());
+            }
+
+            Locator box = page.getByRole(AriaRole.TEXTBOX).first();
+            box.fill(text);
+            // Read it back before clicking anything. This is the cheap case of the
+            // measured failure: if the text did not land, nothing has been sent and
+            // nothing needs undoing.
+            Composer after = composer(page);
+            if (!Text.squeeze(after.holds()).equals(Text.squeeze(text))) {
+                clear(box);
+                return new Sent("typed_wrong", now, now, took(started),
+                        "the composer does not hold what was meant to be sent, so nothing was"
+                        + " clicked and it was cleared again.", after.buttons());
+            }
+
+            Locator button = page.getByRole(AriaRole.BUTTON,
+                    new Page.GetByRoleOptions().setName(found.button())).first();
+            if (button.count() == 0) {
+                clear(box);
+                return new Sent("send_button_not_found", now, now, took(started),
+                        "the button named \"" + found.button() + "\" is no longer there, so"
+                        + " the composer was cleared rather than leaving a half typed draft"
+                        + " in a real conversation.", after.buttons());
+            }
+            Walls.click(button);
+
+            Confirmation verdict = confirm(page, now, text);
+            return new Sent(verdict.state(), verdict.before(), verdict.after(),
+                    took(started), verdict.note(), List.of());
+        });
+    }
+
+    /**
+     * Re-read until the count moves, or until the budget runs out.
+     *
+     * <p>Fifteen seconds by default, because every confirmed send in the journal
+     * showed up inside the same minute. A wall while re-reading resolves to
+     * unconfirmed and never to a retry: the message may well be sitting in that
+     * conversation right now.
+     */
+    private Confirmation confirm(Page page, int before, String text) {
+        long deadline = System.currentTimeMillis() + props.talk().confirmWaitMs();
+        Shapes.Reading last = null;
+        while (System.currentTimeMillis() < deadline) {
+            sleep(RECHECK_MS);
+            try {
+                page.reload(new Page.ReloadOptions()
+                        .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(30_000));
+                last = Shapes.thread(read(page).props());
+            } catch (RuntimeException e) {
+                return new Confirmation("unconfirmed", before, before,
+                        "the conversation could not be read again after the click (" + e
+                        + "). The message may well have been sent. Do not send it again: "
+                        + Walls.where(props.viewer()) + " and look.");
+            }
+            if (last.countable() && last.count() != before) {
+                break;
+            }
+        }
+        return verdict(before, text, last);
+    }
+
+    /**
+     * What the counts say happened. Pure, which is why every outcome is tested.
+     *
+     * <p>The asymmetry is deliberate. Anything unclear resolves towards "it may
+     * have been sent", never towards "try again", because one of those mistakes
+     * costs a duplicate in front of a real person and the other costs a look.
+     */
+    public static Confirmation verdict(int before, String text, Shapes.Reading reread) {
+        if (reread == null || !reread.countable()) {
+            return new Confirmation("unconfirmed", before, before,
+                    "the conversation could not be counted after the click, so whether the"
+                    + " message went out is unknown. Assume it did and look, rather than"
+                    + " sending it a second time.");
+        }
+        int after = reread.count();
+        String wanted = Text.squeeze(text);
+        long copies = reread.convos().isEmpty() ? 0 : reread.convos().get(0).messages().stream()
+                .filter(m -> m.mine() && Text.squeeze(m.body()).equals(wanted)).count();
+
+        if (copies > 1) {
+            return new Confirmation("duplicate", before, after,
+                    "this message is in the conversation " + copies + " times. That is the"
+                    + " expensive failure here and it cannot be taken back. Stop, and look at"
+                    + " the conversation before doing anything else.");
+        }
+        if (after >= before + 2) {
+            return new Confirmation("duplicate", before, after,
+                    "the conversation grew by " + (after - before) + " messages, not one."
+                    + " Stop and look at it before doing anything else.");
+        }
+        if (after == before) {
+            return new Confirmation("not_sent", before, after,
+                    "nothing was sent: the conversation still has " + before + " messages."
+                    + " Read it again before any other attempt, and do not simply repeat the"
+                    + " call.");
+        }
+        Shapes.Msg last = reread.last();
+        if (after == before + 1 && last != null && last.mine()
+                && Text.squeeze(last.body()).equals(wanted)) {
+            return new Confirmation("ok", before, after,
+                    "sent, one copy only. The conversation now has " + after + " messages.");
+        }
+        return new Confirmation("unconfirmed", before, after,
+                "the conversation grew by one, but the last message is not the one that was"
+                + " typed. Something else arrived at the same moment. Look at it, and do not"
+                + " send again.");
+    }
+
+    // ------------------------------------------------------------------ browsing
+
+    /** The url of one conversation, from the site's own id. */
+    public static String conversationUrl(String id) {
+        return CONVERSATION_URL + id;
+    }
+
+    public static String adUrl(String id) {
+        return AD_URL + id + ".htm";
+    }
+
+    /**
+     * Bring the tab to a page and settle any check before reading anything.
+     *
+     * <p>Always navigates, unlike a search, which can read a page it is already
+     * parked on. A conversation is the one thing here that changes while you are
+     * looking at it.
+     */
+    private void park(Page page, String url) {
+        sleep(props.pace().renderPause());
+        var response = page.navigate(url, new Page.NavigateOptions()
+                .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(45_000));
+        Integer status = response == null ? null : response.status();
+        try {
+            page.waitForLoadState(LoadState.NETWORKIDLE,
+                    new Page.WaitForLoadStateOptions().setTimeout(8_000));
+        } catch (RuntimeException ignored) {
+            // A page that keeps chattering is still a page.
+        }
+        Walls.acceptCookies(page);
+        Walls.Outcome outcome = Walls.pass(page, browser::view, status);
+        if (!outcome.ok()) {
+            throw new LbcException(LbcException.Kind.WALL, outcome.reason(),
+                    Walls.advice(props.viewer(), outcome.reason(), outcome.attempt()));
+        }
+    }
+
+    /** Empty the composer, which is not the same verb as typing into it. */
+    private static void clear(Locator box) {
+        try {
+            box.clear();
+        } catch (RuntimeException ignored) {
+            // A draft left behind is not a message sent, so this is worth trying and
+            // not worth failing over.
+        }
+    }
+
+    private static long took(long started) {
+        return System.currentTimeMillis() - started;
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(Math.max(0, ms));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

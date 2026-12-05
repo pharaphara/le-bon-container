@@ -48,7 +48,7 @@ class DesktopTest {
     void theContainerKeepsBeingToldWhereItsVolumesAre() {
         // What the image sets, which must still win over any default.
         LbcProperties props = new LbcProperties(Path.of("/profile"), Path.of("/data"),
-                false, null, null, "http://localhost:7900", null, 0, null, null);
+                false, null, null, "http://localhost:7900", null, 0, null, null, null);
         assertEquals(Path.of("/profile"), props.profile());
         assertEquals(Path.of("/data"), props.data());
         assertEquals("http://localhost:7900", props.viewer());
@@ -64,7 +64,7 @@ class DesktopTest {
     @Test
     void offMeansNothingIsStarted() {
         LbcProperties props = new LbcProperties(null, null, false, "off", null, null,
-                null, 0, null, null);
+                null, 0, null, null, null);
         // No process, no port, no browser: the only guarantee that a setting named
         // off actually leaves the machine alone.
         assertNull(new Chrome(props).start());
@@ -95,6 +95,33 @@ class DesktopTest {
     void withoutTheFlagNothingIsAdded() {
         String[] given = {"--server.port=9000"};
         assertArrayEquals(given, LbcApplication.arguments(given));
+    }
+
+    @Test
+    void aDesktopInstallHasAFileToPutItsSettingsIn() {
+        // A container is told everything by environment, which is the natural way to
+        // configure a container and no way at all to configure something somebody
+        // double clicks: setting an environment variable for a Finder launched app is
+        // a genuinely bad experience. So there is a file, next to the profile and the
+        // searches, because that is already where this application keeps its own
+        // things.
+        String imported = String.valueOf(
+                LbcApplication.settingsFile().get("spring.config.import"));
+        assertTrue(imported.startsWith("optional:file:"),
+                "a missing settings file must not stop the application: " + imported);
+        assertTrue(imported.endsWith(LbcApplication.SETTINGS), imported);
+        assertEquals(Home.dir(LbcApplication.SETTINGS).toString(),
+                imported.substring("optional:file:".length()),
+                "the settings belong beside the profile and the searches");
+    }
+
+    @Test
+    void theSettingsFileDoesNotTouchTheStdioShorthand() {
+        // Loading configuration and translating --stdio are two different jobs, and
+        // keeping them apart is why the shorthand still adds nothing of its own.
+        assertFalse(List.of(LbcApplication.arguments(new String[] {"--stdio"})).stream()
+                .anyMatch(a -> a.startsWith("--spring.config.import")),
+                "the settings file is a default property, not a command line argument");
     }
 
     @Test

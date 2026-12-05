@@ -37,6 +37,17 @@ public class Browser implements AutoCloseable {
     public record PageView(String title, String url, String text, List<String> frames) {
     }
 
+    /** One call the page made for itself. Written down, never made from here. */
+    public record Call(String method, String url, boolean keyed, long at) {
+    }
+
+    /** The last few calls kept, which is plenty to read what a page does. */
+    private static final int CALLS_KEPT = 50;
+
+    /** A path that is about messaging rather than about ads. */
+    private static final List<String> MESSAGING = List.of(
+            "conversation", "message", "/msg", "/mc/", "inbox", "thread");
+
     private final LbcProperties props;
     private final Chrome chrome;
     private final ReentrantLock lock = new ReentrantLock();
@@ -46,6 +57,7 @@ public class Browser implements AutoCloseable {
     private com.microsoft.playwright.Browser attached;
     private Page page;
     private volatile String webKey;
+    private final List<Call> calls = new ArrayList<>();
 
     public Browser(LbcProperties props, Chrome chrome) {
         this.props = props;
@@ -151,13 +163,64 @@ public class Browser implements AutoCloseable {
      */
     private void watchForTheWebKey(Page p) {
         p.onRequest(request -> {
-            if (request.url().contains("api.leboncoin.fr")) {
+            String url = request.url();
+            if (url.contains("api.leboncoin.fr")) {
                 String k = request.headers().get("api_key");
                 if (k != null && !k.isBlank()) {
                     webKey = k;
                 }
             }
+            noteIfMessaging(request.method(), url, request.headers().get("api_key"));
         });
+    }
+
+    /**
+     * Write down a messaging call the page made for itself.
+     *
+     * <p>Learning what the site does by listening to the site is already how the
+     * web key is learned, and this is the same mechanism for the same reason:
+     * guessing a url is the one thing this project does not do.
+     *
+     * <p>Nothing here ever calls any of them. They are written down so that a
+     * person can read what the site actually does, once, with their own eyes,
+     * instead of somebody inventing an endpoint and shipping it. Until that has
+     * happened, the messaging tools read the page and nothing else.
+     */
+    private void noteIfMessaging(String method, String url, String apiKey) {
+        if (url == null || !url.contains("leboncoin")) {
+            return;
+        }
+        String low = url.toLowerCase(java.util.Locale.ROOT);
+        boolean about = false;
+        for (String m : MESSAGING) {
+            if (low.contains(m)) {
+                about = true;
+                break;
+            }
+        }
+        if (!about) {
+            return;
+        }
+        synchronized (calls) {
+            // The query string is dropped: it carries ids, and this list exists to
+            // show the shape of a call rather than the contents of a mailbox.
+            int q = url.indexOf('?');
+            String clean = q > 0 ? url.substring(0, q) : url;
+            Call call = new Call(method, clean, apiKey != null && !apiKey.isBlank(),
+                    System.currentTimeMillis());
+            calls.removeIf(c -> c.url().equals(clean) && c.method().equals(method));
+            calls.add(call);
+            while (calls.size() > CALLS_KEPT) {
+                calls.remove(0);
+            }
+        }
+    }
+
+    /** The messaging calls seen so far, oldest first. A measurement, not a path. */
+    public List<Call> calls() {
+        synchronized (calls) {
+            return List.copyOf(calls);
+        }
     }
 
     /**
