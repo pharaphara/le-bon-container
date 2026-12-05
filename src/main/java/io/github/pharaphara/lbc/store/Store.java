@@ -229,7 +229,10 @@ public class Store {
                 continue;
             }
             try {
-                out.put(line.substring(tab + 1), Integer.parseInt(line.substring(0, tab)));
+                // Ids written before the notation was understood are read as the
+                // digits they stand for, so an old search keeps its numbers.
+                out.put(Ads.plainId(line.substring(tab + 1)),
+                        Integer.parseInt(line.substring(0, tab)));
             } catch (NumberFormatException ignored) {
                 // A damaged line is not worth losing the rest of the index over.
             }
@@ -316,7 +319,7 @@ public class Store {
             if (n == null || ad.isEmpty()) {
                 return null;
             }
-            return new AdRecord(n.intValue(), String.valueOf(row.get("id")),
+            return new AdRecord(n.intValue(), Ads.plainId(String.valueOf(row.get("id"))),
                     str(row.get("seen")), str(row.get("fresh")), ad, null);
         } catch (RuntimeException e) {
             return null;
@@ -344,7 +347,7 @@ public class Store {
     }
 
     public Optional<AdRecord> byNumber(String name, String target) {
-        String t = target == null ? "" : target.trim();
+        String t = Ads.plainId(target == null ? "" : target);
         for (AdRecord rec : load(name)) {
             if (String.valueOf(rec.number()).equals(t) || rec.id().equals(t)) {
                 return Optional.of(rec);

@@ -103,9 +103,39 @@ public final class Ads {
         return num(p);
     }
 
+    /**
+     * The site's id for an ad, written the way the site writes it.
+     *
+     * <p>Not as simple as it looks. The id is a number, and ids passed two billion
+     * some time ago, which is where a number stops fitting in an int. Coming out of
+     * a page, such a number arrives as a floating point value, and printing one of
+     * those gives {@code 3.265347264E9}. Measured on the live site: every ad was
+     * stored under an id like that, so the address built to look at an ad again, or
+     * to write to its seller, pointed at a page that does not exist. The frozen
+     * samples never showed it, because they are parsed by something that keeps a
+     * whole number whole.
+     */
     public static String id(Map<String, Object> ad) {
         Object v = ad.get("list_id");
-        return v == null ? "" : String.valueOf(v).trim();
+        return v == null ? "" : plainId(String.valueOf(v));
+    }
+
+    /**
+     * An id as plain digits, whatever notation it was written down in.
+     *
+     * <p>Also applied to ids already on disk, so that searches collected before this
+     * was understood keep their numbers instead of looking like new ads.
+     */
+    public static String plainId(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (s.matches("-?\\d+(\\.\\d+)?[eE][+-]?\\d+") || s.matches("-?\\d+\\.0+")) {
+            try {
+                return new java.math.BigDecimal(s).toBigIntegerExact().toString();
+            } catch (ArithmeticException | NumberFormatException e) {
+                return s;
+            }
+        }
+        return s;
     }
 
     public static String title(Map<String, Object> ad) {

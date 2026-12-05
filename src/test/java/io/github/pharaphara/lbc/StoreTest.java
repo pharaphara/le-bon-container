@@ -123,4 +123,54 @@ class StoreTest {
         assertFalse(a.equals(b), "two different urls must not share a folder");
         assertTrue(a.startsWith("electric-cars-"));
     }
+
+    @Test
+    void anIdThatComesOutOfAPageIsStillWrittenAsDigits() {
+        // Measured on the live site, and invisible to every frozen sample. Ad ids
+        // passed two billion, which is where a number stops fitting in an int. Out of
+        // a page such a number arrives as a floating point value, and printed as one
+        // it reads 3.265347264E9: every ad was stored under an id like that, so the
+        // address built to look at an ad again pointed at a page that does not exist.
+        Map<String, Object> fromThePage = new java.util.LinkedHashMap<>();
+        fromThePage.put("list_id", 3.265347264E9);
+        fromThePage.put("subject", "Lampe de bureau");
+        assertEquals("3265347264", Ads.id(fromThePage));
+
+        Store s = store();
+        s.add("trial", List.of(fromThePage), null);
+        assertEquals("3265347264", s.load("trial").get(0).id());
+        assertTrue(s.byNumber("trial", "3265347264").isPresent(),
+                "an ad has to be findable by the id the site shows for it");
+    }
+
+    @Test
+    void aSearchCollectedBeforeThatKeepsItsNumbers() throws java.io.IOException {
+        // Searches already on disk carry the old notation. Read as the digits they
+        // stand for, an ad seen then is the same ad now, with the number it had,
+        // instead of every ad in the search coming back as a new one.
+        Store s = store();
+        Path dir = s.dir("old", true);
+        java.nio.file.Files.writeString(dir.resolve("search.json"), "{}");
+        java.nio.file.Files.writeString(dir.resolve("seen.tsv"), "1\t3.265347264E9\n");
+        java.nio.file.Files.writeString(dir.resolve("ads.jsonl"),
+                "{\"n\":1,\"id\":\"3.265347264E9\",\"seen\":\"2026-11-01 10:00:00\","
+                        + "\"ad\":{\"list_id\":3.265347264E9,\"subject\":\"Lampe\"}}\n");
+
+        assertEquals("3265347264", s.load("old").get(0).id());
+        Map<String, Object> again = new java.util.LinkedHashMap<>();
+        again.put("list_id", 3265347264L);
+        again.put("subject", "Lampe");
+        Store.Added added = s.add("old", List.of(again), null);
+        assertEquals(0, added.fresh(), "the same ad, so not a new one");
+        assertEquals(1, added.duplicates());
+    }
+
+    @Test
+    void anOrdinaryIdIsLeftExactlyAsItIs() {
+        assertEquals("3265347264", Ads.plainId("3265347264"));
+        assertEquals("3265347264", Ads.plainId("3265347264.0"));
+        assertEquals("7", Ads.plainId(" 7 "));
+        assertEquals("abc-12", Ads.plainId("abc-12"), "not a number, not touched");
+        assertEquals("", Ads.plainId(null));
+    }
 }
