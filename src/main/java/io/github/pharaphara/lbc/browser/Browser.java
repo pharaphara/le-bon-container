@@ -392,10 +392,19 @@ public class Browser implements AutoCloseable {
      * happened, the messaging tools read the page and nothing else.
      */
     private void noteIfMessaging(String method, String url, String apiKey) {
-        if (url == null || !url.contains("leboncoin")) {
+        if (url == null) {
             return;
         }
-        String low = url.toLowerCase(java.util.Locale.ROOT);
+        // The query string goes first, before anything is decided. Measured: an
+        // advertising tracker on another site carries this page's address in its
+        // query, so it matched "leboncoin" and "messages" and was written down as a
+        // call the mailbox made. What a call is has to be judged on its own address.
+        int q = url.indexOf('?');
+        String bare = q > 0 ? url.substring(0, q) : url;
+        String low = bare.toLowerCase(java.util.Locale.ROOT);
+        if (!low.contains("leboncoin.fr/")) {
+            return;
+        }
         boolean about = false;
         for (String m : MESSAGING) {
             if (low.contains(m)) {
@@ -406,11 +415,12 @@ public class Browser implements AutoCloseable {
         if (!about) {
             return;
         }
+        // And the ids go too. This list exists to show the shape of a call, to
+        // somebody reading a status line that may well be quoted elsewhere: which
+        // account and which conversation is nobody's business there.
+        String clean = bare.replaceAll(
+                "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<id>");
         synchronized (calls) {
-            // The query string is dropped: it carries ids, and this list exists to
-            // show the shape of a call rather than the contents of a mailbox.
-            int q = url.indexOf('?');
-            String clean = q > 0 ? url.substring(0, q) : url;
             Call call = new Call(method, clean, apiKey != null && !apiKey.isBlank(),
                     System.currentTimeMillis());
             calls.removeIf(c -> c.url().equals(clean) && c.method().equals(method));
