@@ -35,7 +35,13 @@ ENV DISPLAY=:99 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb x11vnc novnc websockify \
       fonts-liberation fonts-noto-color-emoji ca-certificates tini \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ # The address everything here tells a human to open is the bare port, and what
+ # that served was a directory listing with the real page somewhere in it. Found
+ # by watching somebody wait in front of it. So the bare address goes to the
+ # browser, already connecting, scaled to the window it is opened in.
+ && printf '%s' '<!doctype html><meta charset=utf-8><title>le bon container</title><meta http-equiv=refresh content="0; url=vnc.html?autoconnect=true&resize=scale"><a href="vnc.html?autoconnect=true&resize=scale">Open the browser</a>' \
+      > /usr/share/novnc/index.html
 
 COPY --from=build /out /app
 

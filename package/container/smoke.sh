@@ -79,6 +79,19 @@ fi
 CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7900/vnc.html)
 [ "$CODE" = "200" ] && say "the viewer page answers $CODE" || fail "the viewer page answered $CODE"
 
+# The bare address, because that is the one the readme, the banner and every wall
+# message tell a human to open. It used to answer 200 with a directory listing,
+# which passes any check that only looks at the status, and leaves a person staring
+# at a list of files wondering which one is the browser.
+ROOT=$(curl -s --max-time 5 http://127.0.0.1:7900/)
+if printf '%s' "$ROOT" | grep -qi "directory listing"; then
+    fail "the address people are told to open shows a directory listing"
+elif printf '%s' "$ROOT" | grep -q "vnc.html"; then
+    say "the address people are told to open leads to the browser"
+else
+    fail "the address people are told to open leads nowhere: $(printf '%s' "$ROOT" | head -c 120)"
+fi
+
 # A picture of it, because the readme asks someone to open this page and a
 # sentence describing a screen is never as good as the screen. The machine's own
 # Chrome first, since it is already there; Playwright's own only if it is not.
