@@ -239,20 +239,52 @@ public final class View {
 
     public static List<String> threads(List<io.github.pharaphara.lbc.store.Threads.ThreadInfo> all) {
         List<String> out = new ArrayList<>();
-        out.add(Text.pad("n", 3, true) + "  " + Text.pad("with", 20, false) + "  "
-                + Text.pad("msgs", 5, true) + "  " + Text.pad("last", 6, true) + "  "
-                + Text.pad("by", 5, false) + "  ad");
+        out.add(Text.pad("n", 3, true) + "  " + Text.pad("with", 18, false) + "  "
+                + Text.pad("read", 5, true) + "  " + Text.pad("last", 6, true) + "  "
+                + Text.pad("by", 5, false) + "  about");
         for (io.github.pharaphara.lbc.store.Threads.ThreadInfo t : all) {
             String by = "them".equals(t.lastSide()) ? "them"
                     : "you".equals(t.lastSide()) ? "YOU" : "?";
+            // The title of the ad, because that is how a person tells two
+            // conversations apart. The id only when the site gave no title.
+            String about = t.about() != null && !t.about().isBlank() ? t.about()
+                    : t.adId() != null ? "ad " + t.adId() : t.slug();
+            int room = Math.max(10, WIDTH - (3 + 18 + 5 + 6 + 5 + 10));
             out.add(Text.pad(String.valueOf(t.n()), 3, true) + "  "
-                    + Text.pad(t.who() == null ? "?" : t.who(), 20, false) + "  "
-                    + Text.pad(number(t.messages()), 5, true) + "  "
-                    + Text.pad(hours(t.ageHours()), 6, true) + "  "
+                    + Text.pad(t.who() == null ? "?" : t.who(), 18, false) + "  "
+                    // How many messages were READ, which is zero until the
+                    // conversation is opened: a mailbox says who, not what was said.
+                    + Text.pad(t.messages() == 0 ? "-" : number(t.messages()), 5, true) + "  "
+                    + Text.pad(since(t.lastAt()), 6, true) + "  "
                     + Text.pad(by, 5, false) + "  "
-                    + Text.clip(t.adId() == null ? t.slug() : t.adId(), 30));
+                    + Text.clip(about, room));
         }
         return out;
+    }
+
+    /**
+     * How long ago a stamp from the site was, or a dash when it cannot be read.
+     *
+     * <p>Measured as an ISO date with an offset and no colon in it. Anything else is
+     * shown as unknown rather than guessed at.
+     */
+    public static String since(String stamp) {
+        if (stamp == null || stamp.isBlank()) {
+            return "--";
+        }
+        for (String pattern : List.of("yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd'T'HH:mm:ssXXX",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")) {
+            try {
+                java.time.OffsetDateTime then = java.time.OffsetDateTime.parse(stamp.trim(),
+                        java.time.format.DateTimeFormatter.ofPattern(pattern));
+                double h = java.time.Duration.between(then, java.time.OffsetDateTime.now())
+                        .toMinutes() / 60.0;
+                return hours(Math.max(0, h));
+            } catch (RuntimeException ignored) {
+                // Not this format. The next one, or a dash.
+            }
+        }
+        return "--";
     }
 
     /**
@@ -272,7 +304,9 @@ public final class View {
         int from = Math.max(0, Math.min(offset, msgs.size()));
         int to = Math.min(msgs.size(), from + Math.max(1, rows));
         for (io.github.pharaphara.lbc.store.Threads.Message m : msgs.subList(from, to)) {
-            String side = m.mine() ? "YOU " : "them";
+            // Three labels and not two. A message the site sent by itself is not
+            // something the other person said, and must not be quotable as if it were.
+            String side = m.mine() ? "YOU " : "site".equals(m.side()) ? "site" : "them";
             out.add("[" + m.n() + "] " + side + "  " + (m.at() == null ? "" : m.at()));
             out.add("    " + Text.clip(m.body(), 4 * WIDTH));
         }

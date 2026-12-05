@@ -75,6 +75,10 @@ public class Browser implements AutoCloseable {
     private final List<Call> calls = new ArrayList<>();
     private final List<com.microsoft.playwright.Response> overheard = new ArrayList<>();
     private volatile boolean listening;
+    private int everything;
+    private int pushedOut;
+    private volatile long moves;
+    private volatile String lastListening = "nothing was listened to";
 
     public Browser(LbcProperties props, Chrome chrome) {
         this.props = props;
@@ -106,8 +110,37 @@ public class Browser implements AutoCloseable {
         }
         List<Page> open = context.pages();
         page = open.isEmpty() ? context.newPage() : open.get(0);
+        tidy(open);
         watchForTheWebKey(page);
         return page;
+    }
+
+    /**
+     * Close the empty tabs that pile up, and only those.
+     *
+     * <p>Measured: the browser brings its tabs back when it starts, and it is also
+     * started on an empty page, so every restart leaves one more empty tab than the
+     * one before. An empty tab holds nobody's work, so closing the spare ones is
+     * safe. A tab with a page in it is left alone whoever opened it: that may be the
+     * tab somebody is signing in through. And a browser that was attached by hand is
+     * not touched at all, because it is somebody else's.
+     */
+    private void tidy(List<Page> open) {
+        if (props.attachedByHand()) {
+            return;
+        }
+        for (Page extra : open) {
+            if (extra == page) {
+                continue;
+            }
+            try {
+                if ("about:blank".equals(extra.url())) {
+                    extra.close();
+                }
+            } catch (RuntimeException ignored) {
+                // A tab that will not close is not worth a failed start.
+            }
+        }
     }
 
     private void start() {
@@ -193,17 +226,63 @@ public class Browser implements AutoCloseable {
             if (!listening) {
                 return;
             }
-            // Only kept here, never read: reading a body from inside the callback
-            // that announces it is asking the library a question while it is still
-            // in the middle of answering one. The reading happens later, from the
-            // caller, once the page has gone quiet.
+            // Sorted here, by what costs nothing to know: whose it is and what kind of
+            // call it was. Measured the hard way: a page of this site receives several
+            // hundred responses while it opens, pictures and scripts and advertising,
+            // and the handful that carry the mailbox arrive early. Keeping the last
+            // sixty of everything kept sixty of the wrong thing, and said nothing.
+            boolean candidate;
+            try {
+                String url = response.url();
+                String kind = response.request().resourceType();
+                candidate = url != null && url.contains("leboncoin")
+                        && ("xhr".equals(kind) || "fetch".equals(kind));
+            } catch (RuntimeException e) {
+                candidate = false;
+            }
+            // Only kept, never read: reading a body from inside the callback that
+            // announces it is asking the library a question while it is still in the
+            // middle of answering one. The reading happens later, from the caller,
+            // once the page has gone quiet.
             synchronized (overheard) {
+                everything++;
+                if (!candidate) {
+                    return;
+                }
                 overheard.add(response);
                 while (overheard.size() > ANSWERS_KEPT) {
                     overheard.remove(0);
+                    pushedOut++;
                 }
             }
         });
+    }
+
+    /**
+     * Say that the tab was taken somewhere by someone other than the search.
+     *
+     * <p>One tab is shared by everything here. A search remembers where it parked
+     * the tab so as not to render the same page twice, and that memory is only good
+     * for as long as nobody else has driven. This is how they tell each other.
+     */
+    public void moved() {
+        moves++;
+    }
+
+    /** How many times the tab has been taken elsewhere. Compared, never counted. */
+    public long moves() {
+        return moves;
+    }
+
+    /**
+     * What the last listening amounted to, in a sentence.
+     *
+     * <p>Counted, because the first version of this dropped every answer that
+     * mattered and reported an empty list, which reads exactly like a page that was
+     * sent nothing. Whatever is set aside here has a number and a reason.
+     */
+    public String listened() {
+        return lastListening;
     }
 
     /**
@@ -222,6 +301,8 @@ public class Browser implements AutoCloseable {
     public void listen() {
         synchronized (overheard) {
             overheard.clear();
+            everything = 0;
+            pushedOut = 0;
         }
         listening = true;
     }
@@ -244,36 +325,57 @@ public class Browser implements AutoCloseable {
      */
     public List<Heard> heard() {
         List<com.microsoft.playwright.Response> kept;
+        int all;
+        int dropped;
         synchronized (overheard) {
             kept = new ArrayList<>(overheard);
+            all = everything;
+            dropped = pushedOut;
         }
         List<Heard> out = new ArrayList<>();
+        int refused = 0;
+        int notJson = 0;
+        int unreadable = 0;
+        String why = null;
         for (int i = kept.size() - 1; i >= 0; i--) {
             com.microsoft.playwright.Response r = kept.get(i);
             try {
                 String url = r.url();
-                if (url == null || !url.contains("leboncoin") || r.status() != 200) {
-                    continue;
-                }
-                String kind = r.request().resourceType();
-                if (!"xhr".equals(kind) && !"fetch".equals(kind)) {
+                if (r.status() != 200) {
+                    refused++;
                     continue;
                 }
                 String type = r.headers().get("content-type");
                 if (type == null || !type.contains("json")) {
+                    notJson++;
                     continue;
                 }
                 String text = r.text();
                 if (text == null || text.isBlank() || text.length() > ANSWER_MAX_CHARS) {
+                    unreadable++;
                     continue;
                 }
                 int q = url.indexOf('?');
                 out.add(new Heard(q > 0 ? url.substring(0, q) : url,
                         io.github.pharaphara.lbc.Json.any(text)));
-            } catch (RuntimeException ignored) {
-                // Gone, or not json after all. The next one may be the mailbox.
+            } catch (RuntimeException e) {
+                // Gone, or not json after all. The next one may be the mailbox, so it
+                // is counted and the first reason is kept, rather than passed over.
+                unreadable++;
+                if (why == null) {
+                    why = String.valueOf(e.getMessage()).lines().findFirst().orElse("")
+                            .strip();
+                }
             }
         }
+        lastListening = all + " responses went by, " + kept.size()
+                + " were calls the page made to the site for itself, " + out.size()
+                + " were read"
+                + (dropped > 0 ? ", " + dropped + " were pushed out before they could be" : "")
+                + (refused > 0 ? ", " + refused + " were not a 200" : "")
+                + (notJson > 0 ? ", " + notJson + " were not json" : "")
+                + (unreadable > 0 ? ", " + unreadable + " could not be read"
+                + (why == null ? "" : " (" + why + ")") : "");
         return out;
     }
 

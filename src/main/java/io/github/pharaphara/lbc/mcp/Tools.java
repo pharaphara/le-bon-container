@@ -254,8 +254,15 @@ public class Tools {
     @McpTool(name = "threads", description = """
             The conversations in the mailbox of whichever account this browser is signed into.
 
-            Reads what the page renders, and recognises conversations by their shape rather than
-            by a fixed path of keys, because the site reorganises its structure regularly.
+            Opens the mailbox page and reads what that page was sent for itself, which is where
+            the conversations are: measured, the page carries none of them. Nothing is asked of
+            the site that the page did not ask. Conversations are recognised by their shape
+            rather than by a fixed path of keys, because the site reorganises its structure
+            regularly.
+
+            A mailbox says who each conversation is with, which ad it is about and when the
+            last message was sent. It does not say what was said: the "read" column counts the
+            messages read so far and stays empty until the thread tool opens the conversation.
 
             Three answers, and they are not the same thing. "ok" means conversations were
             recognised. "inbox_empty" means a mailbox was recognised and it holds nothing.
@@ -286,6 +293,12 @@ public class Tools {
     @McpTool(name = "thread", description = """
             One conversation, every message, oldest first, each one labelled who wrote it.
 
+            Three labels, and the third matters. YOU wrote it, "them" is the other person, and
+            "site" is a message nobody wrote: the platform's own notices, "your offer was
+            sent", "your payment is confirmed". Those arrive looking exactly like something the
+            other person said. They are not, and quoting one back to a seller as the seller's
+            own words is stating something that is not true.
+
             Only two things here are facts: what the counterpart actually wrote to you, and
             what is visible in the public photos of the ad. Everything else is not, and saying
             it as though it were is out of bounds. It is not a tactic, it is a lie told to a
@@ -309,10 +322,13 @@ public class Tools {
                     required = false) Integer offset,
             @McpToolParam(description = "Messages to show, 25 by default", required = false)
             Integer rows,
+            @McpToolParam(description = "Also write what the page carried and what it was"
+                    + " sent, next to the conversations on disk. For the day the site changes"
+                    + " shape and somebody has to look.", required = false) Boolean debug,
             @McpToolParam(description = "\"text\" (default) or \"json\"", required = false)
             String format) {
         return run(() -> lbc.thread(number, Boolean.TRUE.equals(offline), or(offset, 0),
-                or(rows, 25)), format);
+                or(rows, 25), Boolean.TRUE.equals(debug)), format);
     }
 
     @McpTool(name = "reply", description = """
@@ -340,6 +356,10 @@ public class Tools {
             - It clicks the send button BY ITS ACCESSIBLE NAME, never by position. A positional
               click once landed beside the button, because the composer grows with a long text
               and pushes the page down. The message was typed perfectly and nothing was sent.
+              The box it types into is found by its name too, and that was also measured: the
+              first box on a conversation page is the site's search bar.
+            - Before typing it checks that the page is still on the conversation you asked for,
+              because whatever is on screen is what receives the message.
             - So it then re-reads the conversation and counts the messages. A send that a
               re-read has not confirmed is not a send. That is why `seen` matters: pass the
               count the thread tool gave you, and if it has moved this refuses rather than
@@ -381,9 +401,16 @@ public class Tools {
             conversations opened with strangers is spam, and no setting in this container will
             make it anything else. So the cap sits here rather than on replies: a few new
             conversations a day, counted from a file that only ever grows, so restarting the
-            container does not reset it. Counted on attempts and not on confirmations, because
-            a message that may have gone out counts as one that did. And never twice about the
-            same ad: a second message about an ad you already wrote about is a reply.
+            container does not reset it. Counted as soon as the send button was clicked and not
+            on confirmations, because a message that may have gone out counts as one that did.
+            And never twice about the same ad: a second message about an ad you already wrote
+            about is a reply.
+
+            Less proven than reply, and you should know it. Replying was measured end to end on
+            the live site. Here, the ad page and its contact button are measured, and the form
+            that button opens is not: nobody has let this tool click it on a stranger's ad. If
+            that form is not what is expected, this types nothing and says what it found. Use
+            dry=true first, which goes as far as the button and clicks nothing.
 
             Never state a fact that is not true, and it starts here. At this point you have
             almost nothing you are allowed to cite: what the ad says and what its own photos

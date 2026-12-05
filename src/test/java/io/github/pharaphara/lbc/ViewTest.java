@@ -89,9 +89,10 @@ class ViewTest {
         List<io.github.pharaphara.lbc.store.Threads.ThreadInfo> all = List.of(
                 new io.github.pharaphara.lbc.store.Threads.ThreadInfo(1, "camille-7781",
                         "Camille avec un nom tres long qui doit etre coupe", "1000000001",
-                        "/messagerie/c-7781", 13, 71.4, "you", "ok"),
+                        "/messagerie/c-7781", 13, 71.4, "you", "ok",
+                        "Table en chene avec rallonges et un titre vraiment tres long pour voir", "2026-03-10T18:25:24+0000"),
                 new io.github.pharaphara.lbc.store.Threads.ThreadInfo(2, "alex-2104",
-                        null, null, null, 0, 0.3, null, "ok"));
+                        null, null, null, 0, 0.3, null, "ok", null, null));
         for (String line : View.threads(all)) {
             assertTrue(line.length() <= View.WIDTH,
                     line.length() + " > " + View.WIDTH + ": " + line);

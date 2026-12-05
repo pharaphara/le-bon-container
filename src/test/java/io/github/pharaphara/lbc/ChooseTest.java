@@ -75,13 +75,52 @@ class ChooseTest {
         // exactly what would otherwise report "you have no messages" about a mailbox
         // nobody managed to read.
         Map<String, Object> stray = new LinkedHashMap<>();
-        stray.put("messages", List.of());
+        stray.put("conversations", List.of());
         Messages.Choice c = Messages.choose(shell(),
                 List.of(new Browser.Heard(SOMEWHERE + "/notifications", stray)), true, null);
         assertEquals("unknown_structure", c.reading().state(),
-                "only the page itself may say the mailbox is empty");
+                "an empty list in an answer about something else says nothing about the"
+                        + " mailbox");
         assertTrue(c.reading().keys().contains("featureFlags"),
                 "and the keys reported are still the page's own: " + c.reading().keys());
+    }
+
+    @Test
+    void anEmptyMailboxIsSayableWhenTheAddressAgreesWithTheShape() {
+        // The measured mailbox arrives as an answer, so an empty one has to be
+        // sayable from an answer too. Two signals at once: an empty list of
+        // conversations, from an address that names a list of conversations. The
+        // address never decides alone, it is only asked to agree.
+        Map<String, Object> empty = new LinkedHashMap<>();
+        empty.put("metadata", Map.of("size", 0));
+        empty.put("conversations", List.of());
+        Messages.Choice c = Messages.choose(shell(), List.of(
+                new Browser.Heard("https://api.example.invalid/v3/conversations", empty)),
+                true, null);
+        assertEquals("inbox_empty", c.reading().state());
+    }
+
+    @Test
+    void theRealAnswersAreToldApartByShape() {
+        // The order they were measured in: the messages of the open conversation
+        // arrive after the list. The first live call took the newest answer for the
+        // mailbox. Shape decides, not order.
+        List<Browser.Heard> asMeasured = List.of(
+                new Browser.Heard(SOMEWHERE + "/conversations/x/messages",
+                        Fixtures.object("live-messages.json")),
+                new Browser.Heard(SOMEWHERE + "/counter", Map.of("unread", 0)),
+                new Browser.Heard(SOMEWHERE + "/v3/conversations",
+                        Fixtures.object("live-list.json")));
+        Messages.Choice box = Messages.choose(shell(), asMeasured, true, null);
+        assertEquals("ok", box.reading().state());
+        assertEquals(2, box.reading().convos().size());
+        assertTrue(box.source().endsWith("/v3/conversations"), box.source());
+
+        Messages.Choice one = Messages.choose(shell(), asMeasured, false,
+                "11111111-1111-4111-8111-111111111111");
+        assertEquals("ok", one.reading().state());
+        assertEquals(4, one.reading().count());
+        assertTrue(one.source().endsWith("/messages"), one.source());
     }
 
     @Test

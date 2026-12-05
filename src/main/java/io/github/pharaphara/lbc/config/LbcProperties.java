@@ -127,9 +127,16 @@ public record LbcProperties(
      *                         landed beside the button: the composer grows with a
      *                         long text and pushes the page down. The text was typed
      *                         perfectly and nothing was sent.
+     * @param composerNames    the accessible names accepted for the box a message is
+     *                         typed into, in order. The first is measured, spelled as
+     *                         the site spells it, without its accent. A list of names
+     *                         for the same reason as the button, and for one more that
+     *                         was measured on the first dry run against the live site:
+     *                         the first box on a conversation page is the site's own
+     *                         search bar.
      */
     public record Talk(int threadsPerDay, int confirmWaitMs, int quietMinutes,
-                       List<String> sendButtonNames) {
+                       List<String> sendButtonNames, List<String> composerNames) {
 
         public Talk {
             threadsPerDay = threadsPerDay > 0 ? threadsPerDay : 3;
@@ -138,10 +145,14 @@ public record LbcProperties(
             sendButtonNames = sendButtonNames != null && !sendButtonNames.isEmpty()
                     ? List.copyOf(sendButtonNames)
                     : List.of("Envoyer mon message", "Envoyer", "Send");
+            composerNames = composerNames != null && !composerNames.isEmpty()
+                    ? List.copyOf(composerNames)
+                    : List.of("Ecrire mon message", "Écrire mon message",
+                            "Écrivez votre message");
         }
 
         public static Talk defaults() {
-            return new Talk(0, 0, 0, null);
+            return new Talk(0, 0, 0, null, null);
         }
     }
 

@@ -113,6 +113,36 @@ class OneSendPathTest {
     }
 
     @Test
+    void theBoxThatIsTypedIntoIsFoundByItsNameToo() throws IOException {
+        // Measured on the first dry run against the live site: the first box on a
+        // conversation page is the site's own search bar. "The first thing that can
+        // be typed into" would have typed a message to a seller into a search for ads.
+        String code = code(MESSAGES);
+        Matcher m = Pattern.compile("getByRole\\s*\\(\\s*AriaRole\\.TEXTBOX([^;]*)").matcher(code);
+        int found = 0;
+        while (m.find()) {
+            found++;
+            assertTrue(m.group(1).contains("setName"),
+                    "a box was asked for without a name: " + m.group(1));
+            assertFalse(m.group(1).contains(".first()"),
+                    "the first of several is a position, not a name: " + m.group(1));
+        }
+        assertEquals(1, found, "exactly one box is looked for, the one that is typed into");
+    }
+
+    @Test
+    void aSendChecksItIsOnTheRightConversationBeforeTyping() throws IOException {
+        // The page has to be on the conversation asked for at the moment of typing,
+        // and not merely when it was opened: whatever is on screen is what receives
+        // the message.
+        String body = method(code(MESSAGES), "private Sent gesture(");
+        int check = body.indexOf("wrong_conversation");
+        int typed = body.indexOf(".fill(");
+        assertTrue(check > 0, "the check on the conversation shown is gone");
+        assertTrue(check < typed, "the check has to come before anything is typed");
+    }
+
+    @Test
     void theSendMethodHasNoLoopInIt() throws IOException {
         // One click, once. A retry loop is how a duplicate happens, and a duplicate is
         // the failure a counterpart actually notices.

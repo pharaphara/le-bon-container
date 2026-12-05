@@ -1,0 +1,95 @@
+{
+  "items": 4,
+  "size": 50,
+  "_embedded": {
+    "messages": [
+      {
+        "_links": {
+          "conversation": [{"href": "https://api.example.invalid/conversations/1"}],
+          "messages": [{"href": "https://api.example.invalid/conversations/1/messages"}],
+          "read": [{"href": "https://api.example.invalid/messages/a/read"}],
+          "self": {"href": "https://api.example.invalid/messages/a"}
+        },
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        "text": "Bonjour, votre table est-elle toujours disponible ?",
+        "type": "ApiTemplateMessage",
+        "typeAttributes": {"modified": "true", "templateId": "consumergoods_availability"},
+        "date": "2026-03-02T15:20:09+0000",
+        "sentAt": "2026-03-02T15:20:09+0000",
+        "read": true,
+        "partnerRead": true,
+        "outgoing": true,
+        "attachments": [],
+        "clientMessageId": null,
+        "notificationData": null
+      },
+      {
+        "_links": {"self": {"href": "https://api.example.invalid/messages/b"}},
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+        "text": "Bonjour, oui toujours disponible. On l'a depuis six ans.",
+        "type": "ApiTextMessage",
+        "typeAttributes": {},
+        "date": "2026-03-02T15:21:27+0000",
+        "sentAt": "2026-03-02T15:21:27+0000",
+        "read": true,
+        "partnerRead": true,
+        "outgoing": false,
+        "attachments": [],
+        "clientMessageId": null,
+        "notificationData": null
+      },
+      {
+        "_links": {"self": {"href": "https://api.example.invalid/messages/c"}},
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+        "text": "Merci. Mon offre à 300 € reste valable si vous ne trouvez pas preneur.",
+        "type": "ApiTextMessage",
+        "typeAttributes": {},
+        "date": "2026-03-10T15:59:47+0000",
+        "sentAt": "2026-03-10T15:59:47+0000",
+        "read": true,
+        "partnerRead": true,
+        "outgoing": true,
+        "attachments": [],
+        "clientMessageId": null,
+        "notificationData": null
+      },
+      {
+        "_links": {"self": {"href": "https://api.example.invalid/messages/d"}},
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+        "text": "D'accord, bonne soirée",
+        "type": "ApiTextMessage",
+        "typeAttributes": {},
+        "date": "2026-03-10T18:25:24+0000",
+        "sentAt": "2026-03-10T18:25:24+0000",
+        "read": true,
+        "partnerRead": false,
+        "outgoing": false,
+        "attachments": [],
+        "clientMessageId": null,
+        "notificationData": null
+      }
+    ]
+  },
+  "_links": {
+    "message": [{"href": "https://api.example.invalid/conversations/1/messages/{id}", "templated": true}],
+    "conversation": [{"href": "https://api.example.invalid/conversations/1"}],
+    "first": [{"href": "https://api.example.invalid/conversations/1/messages"}],
+    "previous": [],
+    "next": [],
+    "self": {"href": "https://api.example.invalid/conversations/1/messages"}
+  },
+  "conversationContext": {
+    "conversationId": "11111111-1111-4111-8111-111111111111",
+    "itemId": "1000000001",
+    "itemType": "ad",
+    "lastMessageAttachmentsCount": 0,
+    "lastMessageDate": "2026-03-10T18:25:24+0000",
+    "lastMessageSentAt": "2026-03-10T18:25:24+0000",
+    "lastMessagePreview": "D'accord, bonne soirée",
+    "partnerId": "00000000-0000-4000-8000-000000000002",
+    "partnerName": "Camille",
+    "partnerProfilePictureUrl": "",
+    "integrations": [],
+    "alerts": []
+  }
+}

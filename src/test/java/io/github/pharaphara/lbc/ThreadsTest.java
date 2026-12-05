@@ -62,6 +62,66 @@ class ThreadsTest {
     }
 
     @Test
+    void theConversationOnDiskIsTheOneTheSiteLastGave() {
+        // What the first real send got wrong. After it, a copy of our own message was
+        // stored beside the site's copy of the same message, under another identity,
+        // and the conversation on disk was one message longer than the real one. The
+        // count is what a reply is checked against, so the next reply would have been
+        // refused for a conversation that had "moved" when nothing had.
+        Threads t = talk();
+        List<Shapes.Msg> real = messagesOf("thread-thirteen.json");
+        t.create("camille", Map.of("who", "Camille"));
+        t.add("camille", real);
+        t.add("camille", List.of(new Shapes.Msg(null, "2026-03-10 19:00:00", "you",
+                "a copy of something the site also has, written down a second time", 3)));
+        assertEquals(14, t.load("camille").size(), "with no word from the site, all of it");
+
+        t.live("camille", real);
+        List<Threads.Message> shown = t.load("camille");
+        assertEquals(13, shown.size(), "the site says thirteen, so thirteen");
+        assertEquals(13, shown.get(12).n(), "and the numbers that remain did not move");
+
+        // Nothing was thrown away: the file only grows, and a later reading that holds
+        // the message again shows it again under the number it always had.
+        List<Shapes.Msg> grown = new ArrayList<>(real);
+        grown.add(new Shapes.Msg("m-14", "2026-03-11 08:00:00", "them", "Bonjour", 3));
+        t.add("camille", grown);
+        t.live("camille", grown);
+        List<Threads.Message> later = t.load("camille");
+        assertEquals(14, later.size());
+        assertEquals(15, later.get(13).n(),
+                "number 14 stays with the message that was hidden, and is never reused");
+    }
+
+    @Test
+    void aConversationIsFoundByTheSitesIdWhateverItsFolderIsCalled() {
+        // A folder is named after who the conversation is with, for somebody browsing
+        // the disk, and a name can arrive late or change. The site's id does not.
+        // Naming the folder afresh on each reading would turn one conversation into
+        // two, each holding half of it.
+        Threads t = talk();
+        t.create("conversation-78b6", Map.of("id", "11111111-1111-4111-8111-111111111111"));
+        assertEquals("conversation-78b6",
+                t.byId("11111111-1111-4111-8111-111111111111").orElseThrow());
+        assertTrue(t.byId("22222222-2222-4222-8222-222222222222").isEmpty());
+        assertTrue(t.byId(null).isEmpty());
+    }
+
+    @Test
+    void aConversationOpenedFromAnAdIsRecognisedWhenTheMailboxListsIt() {
+        // A first message is written from the ad's page, before the conversation has
+        // an id. Same ad and no id yet is how the two are known to be one.
+        Threads t = talk();
+        t.create("ad-1000000001", Map.of("adId", "1000000001"));
+        assertEquals("ad-1000000001", t.openedAbout("1000000001").orElseThrow());
+        assertTrue(t.openedAbout("1000000002").isEmpty());
+
+        // Once it has an id it is an ordinary conversation, found by that.
+        t.create("ad-1000000001", Map.of("id", "11111111-1111-4111-8111-111111111111"));
+        assertTrue(t.openedAbout("1000000001").isEmpty());
+    }
+
+    @Test
     void readingTheSameConversationTwiceAddsNothing() {
         Threads t = talk();
         t.create("camille", Map.of("who", "Camille"));

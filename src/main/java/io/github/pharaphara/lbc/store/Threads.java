@@ -54,8 +54,16 @@ public class Threads {
     public record Added(int fresh, int duplicates, int lastNumber) {
     }
 
+    /**
+     * One conversation, as a line of a listing.
+     *
+     * @param about  the title of the ad, which is how a person tells two
+     *               conversations apart
+     * @param lastAt when the last message was sent, as the site says it
+     */
     public record ThreadInfo(int n, String slug, String who, String adId, String url,
-                             int messages, double ageHours, String lastSide, String state) {
+                             int messages, double ageHours, String lastSide, String state,
+                             String about, String lastAt) {
     }
 
     /**
@@ -287,6 +295,58 @@ public class Threads {
         return out;
     }
 
+    /**
+     * The conversation the site calls by this id, if it is already on disk.
+     *
+     * <p>The id is the one thing about a conversation that does not change. Its
+     * folder is named after the person, for somebody browsing the disk, and a name
+     * can arrive late or change.
+     */
+    public Optional<String> byId(String id) {
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
+        return where(meta -> id.equals(str(meta.get("id"))));
+    }
+
+    /**
+     * A conversation opened from here about this ad, that the site has not named yet.
+     *
+     * <p>A first message is written from the ad's page, before the conversation has
+     * an id of its own. When the mailbox later lists it, this is how the two are
+     * known to be one: same ad, and no id on the one on disk.
+     */
+    public Optional<String> openedAbout(String adId) {
+        if (adId == null || adId.isBlank()) {
+            return Optional.empty();
+        }
+        return where(meta -> adId.equals(str(meta.get("adId"))) && meta.get("id") == null);
+    }
+
+    private Optional<String> where(java.util.function.Predicate<Map<String, Object>> test) {
+        if (!Files.isDirectory(root)) {
+            return Optional.empty();
+        }
+        try (Stream<Path> kids = Files.list(root)) {
+            for (Path d : kids.sorted().toList()) {
+                Path f = d.resolve("thread.json");
+                if (!Files.isRegularFile(f)) {
+                    continue;
+                }
+                try {
+                    if (test.test(Json.read(f))) {
+                        return Optional.of(d.getFileName().toString());
+                    }
+                } catch (RuntimeException ignored) {
+                    // One damaged file does not hide the others.
+                }
+            }
+        } catch (IOException e) {
+            throw new LbcException(LbcException.Kind.DISK, "cannot list " + root + ": " + e);
+        }
+        return Optional.empty();
+    }
+
     /** The conversation a number or a slug means, or nothing. */
     public Optional<String> find(String target) {
         String t = target == null ? "" : target.trim();
@@ -353,16 +413,53 @@ public class Threads {
         return new Added(fresh.size(), duplicates, number);
     }
 
+    /**
+     * The conversation as the site last gave it whole.
+     *
+     * <p>Every message ever seen stays in {@code messages.jsonl}, because that file
+     * only grows. What is shown, and what is counted, is the part of it the site's
+     * last complete reading still held. The count is what a reply is checked
+     * against, so it has to be the site's and not a tally of everything that ever
+     * passed through here: a message the site no longer has, or one that was written
+     * down twice, must not make the conversation look longer than it is.
+     */
     public List<Message> load(String slug) {
         List<Message> out = new ArrayList<>();
+        java.util.Set<String> live = liveKeys(slug);
         for (String line : Lines.readIfThere(dir(slug, false).resolve("messages.jsonl"))) {
             Message m = parse(line);
-            if (m != null) {
+            if (m != null && (live == null || live.contains(m.key()))) {
                 out.add(m);
             }
         }
         out.sort(Comparator.comparingInt(Message::n));
         return out;
+    }
+
+    /** Write down which messages the site's last complete reading held. */
+    public void live(String slug, List<Shapes.Msg> msgs) {
+        Path d = dir(slug, true);
+        List<String> keys = new ArrayList<>();
+        for (Shapes.Msg m : msgs) {
+            keys.add(keyOf(m));
+        }
+        Path tmp = d.resolve("live.txt.tmp");
+        try {
+            Files.write(tmp, keys, StandardCharsets.UTF_8);
+            Files.move(tmp, d.resolve("live.txt"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new LbcException(LbcException.Kind.DISK, "cannot write " + d + ": " + e);
+        }
+    }
+
+    /** The keys of the last complete reading, or null when there has been none. */
+    private java.util.Set<String> liveKeys(String slug) {
+        Path f = dir(slug, false).resolve("live.txt");
+        if (!Files.isRegularFile(f)) {
+            return null;
+        }
+        return new java.util.HashSet<>(Lines.read(f));
     }
 
     private static Message parse(String line) {
@@ -521,12 +618,16 @@ public class Threads {
                         str(meta.get("adId")), str(meta.get("url")), msgs.size(),
                         Math.round(age * 10) / 10.0,
                         msgs.isEmpty() ? null : msgs.get(msgs.size() - 1).side(),
-                        str(meta.get("state"))));
+                        str(meta.get("state")), str(meta.get("about")),
+                        str(meta.get("lastAt"))));
             }
         } catch (IOException e) {
             throw new LbcException(LbcException.Kind.DISK, "cannot list " + root + ": " + e);
         }
-        out.sort(Comparator.comparingDouble(ThreadInfo::ageHours));
+        // Most recently spoken in first, by the site's own stamp, which sorts as text.
+        // When a conversation has none, by when it was last read here.
+        out.sort(Comparator.comparing((ThreadInfo t) -> t.lastAt() == null ? "" : t.lastAt())
+                .reversed().thenComparingDouble(ThreadInfo::ageHours));
         return out;
     }
 

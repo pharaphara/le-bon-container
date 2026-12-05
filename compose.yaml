@@ -49,6 +49,13 @@ services:
       # Under this, replying is flagged in the answer and not refused. Frequency is
       # how a counterpart judges interest, and one of them said so in writing.
       LBC_TALK_QUIET_MINUTES: 60
+      # What the site calls the box a message is typed into, and the button that
+      # sends it. Both are found by name and never by position: a click aimed by
+      # position once landed beside the button, and the first box on a conversation
+      # page is the site's own search bar. Only worth setting the day the site
+      # renames one, and the tool says which names it saw when it cannot find them.
+      # LBC_TALK_COMPOSER_NAMES: "Ecrire mon message"
+      # LBC_TALK_SEND_BUTTON_NAMES: "Envoyer mon message"
 
       # How the browser is driven. "attach" starts an ordinary desktop browser and
       # talks to it, which is the only way it does not announce being automated.

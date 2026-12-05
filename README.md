@@ -395,16 +395,18 @@ elle-même, une trentaine d'annonces à la fois, et on pagine par l'URL. C'est p
 lent, un rendu par page, et la réponse le dit en toutes lettres au lieu de faire
 semblant. Passez le contrôle une fois et la voie rapide s'ouvre d'elle-même.
 
-**Et la messagerie ne devine aucun point d'entrée.** C'est la contrainte que ce
-projet s'impose partout, et elle a décidé de toute la conception de cette partie :
-la forme de l'API de messagerie n'a pas été mesurée, donc elle n'est pas écrite
-quelque part en dur. On lit ce que la page rend, on reconnaît les conversations par
-leur **forme** plutôt qu'en suivant un chemin de clés, et on relève les appels que la
-page fait pour elle-même sans jamais en appeler un. Un blob de résultats pèse près
-d'un mégaoctet, donc les annonces sont reconnues dans la page ; une boîte de messages
-tient dans quelques dizaines de conversations, donc la reconnaissance se fait en Java,
-où un échantillon figé peut la fixer. C'est ce seul déplacement qui rend « on ne
-devine pas » et « tout est testable hors ligne » la même phrase.
+**Et la messagerie n'appelle rien que la page n'ait appelé.** Mesuré : la page de
+messagerie ne porte aucune conversation. Elle est dessinée par le navigateur, qui va
+chercher la liste une fois la page ouverte, puis les messages de la conversation
+affichée. L'outil ouvre donc la page comme une personne, et lit **les réponses que la
+page a reçues pour elle-même**. Il n'émet aucune requête de son côté et ne garde
+aucune adresse à appeler : laquelle de ces réponses est la boîte se décide à sa
+**forme**, jamais à sa provenance, si bien que le jour où le site déplace ses appels,
+rien ne s'en aperçoit ici. Un blob de résultats pèse près d'un mégaoctet, donc les
+annonces sont reconnues dans la page ; une boîte de messages tient dans quelques
+dizaines de conversations, donc la reconnaissance se fait en Java, où un échantillon
+figé peut la fixer. C'est ce seul déplacement qui rend « on ne devine pas » et « tout
+est testable hors ligne » la même phrase.
 
 Et une dernière chose, qui ne tient pas au site : **les numéros ne bougent
 jamais.** Une annonce garde le numéro reçu la première fois qu'on l'a vue.
@@ -571,15 +573,41 @@ veulent dire le contraire ; les confondre serait la pire erreur que cet outil pu
 commettre, parce que tous les chiffres qui suivent seraient faux sans en avoir l'air.
 Un test l'interdit nommément.
 
-**Ce qui reste honnêtement à mesurer.** Le geste d'envoi a été mesuré en septembre
-2026 contre le navigateur d'un autre outil, pas dans ce conteneur. Les noms de
-boutons et la forme des pages de messagerie sont donc rassemblés en tête d'un seul
-fichier, chacun commenté comme tel, et chaque lecteur rend les clés et les noms qu'il
-a réellement vus quand il ne reconnaît pas une page. Une passe de quelques appels
-avec une session connectée suffit à les figer, et `threads(debug=true)` écrit les
-données de la page sur le disque pour ça. D'ici là, rien n'appelle d'URL que personne
-n'a vue : `status` écrit les appels que la page de messagerie fait pour elle-même, et
-ne les appelle jamais.
+**Un message que personne n'a écrit n'est pas à eux.** Mesuré aussi : une
+conversation porte des messages que le site envoie de lui-même, « votre offre a bien
+été envoyée », « votre paiement est validé », et ils arrivent marqués exactement
+comme ce que dit l'autre personne. L'outil les étiquette `site`, à part de `them` et
+de `YOU`. Sans cela, un assistant pourrait citer à un vendeur une notification de la
+plateforme comme si c'étaient ses propres mots, ce qui est précisément le fait faux
+qu'on lui demande de ne jamais énoncer.
+
+**Ce qui a été mesuré sur le vrai site, et ce qui ne l'a pas été.** Le 5 décembre
+2026, sur une session connectée : la boîte, deux conversations vérifiées message par
+message contre un journal tenu à la main (treize messages au journal, quatorze lus :
+les treize dans l'ordre et avec les bons auteurs, plus une réponse arrivée après la
+fin du journal et que personne n'avait vue), et **un envoi réel**, vers le
+propre compte de la personne qui faisait la mesure, confirmé par recomptage : six
+messages avant, sept après, un seul exemplaire. Les trois gardes qui refusent avant
+de taper ont été éprouvées sur le site, sans rien envoyer.
+
+Cette passe a contredit quatre choses que le code supposait, et chacune aurait donné
+une réponse fausse plutôt qu'une erreur. La boîte n'était pas à l'adresse supposée.
+Ses conversations n'étaient pas dans la page. Le premier champ d'une page de
+conversation est la barre de recherche du site, pas la zone de saisie : « le premier
+champ où l'on peut taper » aurait tapé un message dans une recherche d'annonces. Et
+après le premier envoi, la conversation sur le disque comptait un message de plus que
+la vraie. Chacune a maintenant son test.
+
+Ce qui **n'est pas** mesuré : le formulaire qui s'ouvre derrière le bouton
+« Contacter » d'une annonce. La page de l'annonce et le nom du bouton le sont, sans
+cliquer ; ouvrir ce formulaire sur l'annonce d'un inconnu sortait de ce que la
+personne avait accepté. `contact` va donc jusqu'au bouton avec certitude, et pour la
+suite il ne tape rien s'il ne trouve pas le champ et le bouton attendus, en disant ce
+qu'il a trouvé. `contact(dry=true)` s'arrête au bouton et ne clique sur rien.
+
+Le jour où le site change de forme, `threads(debug=true)` et `thread(debug=true)`
+écrivent sur le disque ce que la page portait et ce qu'elle a reçu : c'est
+l'instrument avec lequel tout ceci a été mesuré.
 
 ## Ce qu'il faut pour le faire tourner
 
@@ -677,6 +705,8 @@ fichier restent en place.
 | `LBC_TALK_THREADS_PER_DAY` | `3` | Conversations **ouvertes** par jour. Jamais un plafond sur les réponses. |
 | `LBC_TALK_CONFIRM_WAIT_MS` | `15000` | Combien de temps relire une conversation avant de déclarer un envoi non confirmé. |
 | `LBC_TALK_QUIET_MINUTES` | `60` | En dessous, répondre est signalé et non refusé. |
+| `LBC_TALK_SEND_BUTTON_NAMES` | `Envoyer mon message,…` | Les noms acceptés pour le bouton d'envoi. Le premier est mesuré. |
+| `LBC_TALK_COMPOSER_NAMES` | `Ecrire mon message,…` | Les noms acceptés pour la zone de saisie. Le premier est mesuré, écrit comme le site l'écrit. |
 | `SERVER_PORT` | `8788` | Le port d'écoute de MCP, en HTTP. |
 
 Et un seul argument en ligne de commande, `--stdio`, qui remplace le serveur HTTP
@@ -728,12 +758,20 @@ doit pas l'emporter avec elle.
   opened.tsv      date, heure, annonce, conversation. En ajout seul, et c'EST le compteur du jour.
   sent.jsonl      toute tentative, confirmée ou non, texte intégral. En ajout seul.
   convos.tsv      le registre numéro vers conversation, et c'est pourquoi les numéros ne bougent pas
-  learned.json    les appels que la page de messagerie fait pour elle-même. Jamais appelés.
+  last-inbox.json   seulement sur threads(debug=true) : ce que la page portait et ce qu'elle a reçu
+  last-thread.json  idem pour thread(debug=true)
   <conversation>/
     thread.json     l'annonce, l'interlocuteur, l'adresse, l'état de la dernière lecture
-    messages.jsonl  une ligne par message, numérotée, avec qui l'a écrit
+    messages.jsonl  une ligne par message jamais vu, numérotée, avec qui l'a écrit. En ajout seul.
     seen.tsv        clé de message vers numéro
+    live.txt        les messages que le site tenait à sa dernière lecture complète
 ```
+
+Ce qui est affiché et compté, c'est la conversation telle que le site l'a donnée en
+entier la dernière fois, pas tout ce qui est jamais passé par ici. Le compte est ce
+contre quoi une réponse est vérifiée, donc il doit être celui du site : un message
+écrit deux fois sur le disque ne doit pas faire paraître la conversation plus longue
+qu'elle n'est. Rien n'est jeté pour autant, et un numéro n'est jamais réattribué.
 
 Le compteur du jour n'est jamais stocké comme un nombre : il est compté à la lecture
 des lignes d'un fichier qui ne fait que grandir. Un compte dérivé ne peut pas dériver,
@@ -787,12 +825,11 @@ de 204 Mo à 35 Mo.
 
 ## Feuille de route
 
-**Finir de mesurer la messagerie.** Elle est là, et la partie qui se mesure sans le
-site est éprouvée hors ligne. Ce qui reste demande une session connectée : la forme
-exacte des pages de messagerie, le nom de la zone de saisie, et si un premier message
-part bien du formulaire de l'annonce. Tout est rassemblé en tête d'un fichier et
-chaque lecteur rend ce qu'il a vu quand il ne reconnaît pas une page, donc c'est une
-passe de quelques appels et non un chantier.
+**Mesurer le premier contact jusqu'au bout.** Lire et répondre sont éprouvés sur le
+vrai site. Ouvrir une conversation depuis une annonce l'est jusqu'au bouton
+« Contacter », pas au-delà : il faut un premier message réel, écrit à quelqu'un à qui
+l'on veut vraiment écrire, pour voir le formulaire et confirmer l'envoi par
+recomptage.
 
 Une note sur un revirement, parce qu'il vaut mieux le dire que le laisser découvrir :
 cette feuille de route annonçait que l'autonomie serait « un niveau explicite et non
@@ -801,9 +838,13 @@ négocie pas, et la friction serait retombée sur la seule personne qui avait d�
 décidé. Le plafond sur les conversations ouvertes s'est resserré en échange, parce que
 c'est désormais la seule barrière devant l'irréversible.
 
-**Paginer une boîte** au-delà de ce qu'un seul rendu porte, une fois que l'appel que
-la page fait pour elle-même aura été réellement observé. Et **les pièces jointes et
-les photos** d'une conversation, qui ne sont pas lues du tout aujourd'hui.
+**Paginer une boîte et une conversation.** L'outil lit ce que la page charge à
+l'ouverture : le site annonce des pages de cinquante messages, et une page de la liste.
+Au-delà, il le **dit** au lieu de faire semblant. Une liste qui continue rend une
+ligne `!!`, et une conversation plus longue que sa première page se lit mais refuse
+la réponse, parce qu'un compte partiel ne peut pas confirmer un envoi. Faire défiler
+comme une personne lèverait cette limite. Et **les pièces jointes et les photos**
+d'une conversation, qui ne sont pas lues du tout aujourd'hui.
 
 **Alléger l'image.** 2,2 Go, c'est le prix d'un vrai navigateur, mais une
 partie se récupère. Une variante sans visualiseur enlève 520 Mo pour qui se

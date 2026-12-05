@@ -23,8 +23,19 @@ import org.springframework.stereotype.Component;
  * <p>Everything here goes through the one browser lock, like every other page this
  * tool touches, so nothing can navigate the tab halfway through a gesture. And
  * there is one way in, deliberately: the page is read and the composer is typed
- * into, as a person would. No endpoint is called, because none has been measured,
- * and a url nobody has seen is not something this project ships.
+ * into, as a person would. No endpoint is called from here. What the page was sent
+ * for itself is read, which is where a mailbox drawn in the browser keeps its
+ * conversations, and nothing is ever asked of the site that the page did not ask.
+ *
+ * <p>Measured against the live site on 5 December 2026, end to end: the mailbox,
+ * two conversations checked message for message against a journal kept by hand,
+ * and one real message, sent to the account's own owner and confirmed by count.
+ * That pass contradicted four things this file had assumed, each of which would
+ * have been a wrong answer rather than an error. The mailbox was at another
+ * address. Its conversations were not in the page. The first box on a conversation
+ * page was the site's search bar, not the composer. And the conversation on disk
+ * came out one message longer than the real one after the first send. What it did
+ * not measure is said where it applies, below.
  *
  * <p>The send is the only thing in this whole tool that cannot be undone, and it is
  * built from four failures that were paid for on a real negotiation in September
@@ -48,27 +59,44 @@ import org.springframework.stereotype.Component;
 @Component
 public class Messages {
 
-    // ------------------------------------------------------------------ not measured here
+    // ------------------------------------------------------------------ what the site calls things
 
     /*
-     * Everything in this block was measured in September 2026 against the browser
-     * of another tool, and has NOT been re-measured inside this container. It is
-     * gathered here, named, so that one live pass fixes it in one place instead of
-     * sending somebody hunting through the file. Every reader below reports the keys
-     * and the names it actually saw when it does not recognise a page, which is what
-     * makes that pass short.
+     * The addresses and the names this depends on, gathered in one place so that the
+     * day the site changes one, there is one place to look. Each says how it is
+     * known. Every reader below reports what it actually saw when it does not
+     * recognise a page, addresses and names included, which is what makes finding the
+     * new value a matter of one call.
      */
 
-    /** The mailbox. Measured: this is where the conversations were listed. */
-    static final String MAILBOX_URL = "https://www.leboncoin.fr/messagerie";
+    /**
+     * The mailbox. Measured on 5 December 2026, on a signed-in session, by reading
+     * where the site's own "Messages" link points.
+     *
+     * <p>Worth saying how it was found, because the first value written here was
+     * {@code /messagerie}, which is what the word would be and what the site does
+     * not use: it answers 404. That was an assumption standing in a block whose
+     * whole purpose was to hold measurements, and it cost the first live call.
+     */
+    static final String MAILBOX_URL = "https://www.leboncoin.fr/messages";
 
-    /** One conversation, by the site's own id. The shape of the path is from 2026. */
-    static final String CONVERSATION_URL = MAILBOX_URL + "/";
+    /** One conversation, by the site's own id. Measured the same day, on two. */
+    static final String CONVERSATION_URL = MAILBOX_URL + "/id/";
 
-    /** An ad's own page, which is where a first message was sent from, 14/09/2026. */
+    /** An ad's own page. Measured: it opens, for an ad still on sale. */
     static final String AD_URL = "https://www.leboncoin.fr/vi/";
 
-    /** What the button that opens a first message was called. */
+    /**
+     * What the button that opens a first message is called. The first name is
+     * measured, on a live ad, without clicking it.
+     *
+     * <p>NOT measured: what that button opens. Clicking it on a stranger's ad was
+     * outside what the person running the measurement had agreed to, so the form
+     * behind it has only ever been seen by a human, in September 2026. A first
+     * contact therefore goes as far as the button with certainty and is honest
+     * about the rest: if the box or the send button behind it is not named as
+     * expected, it types nothing and says what it found.
+     */
     static final List<String> CONTACT_NAMES = List.of(
             "Contacter", "Envoyer un message", "Message", "Contacter le vendeur");
 
@@ -103,8 +131,22 @@ public class Messages {
     }
 
     /** One attempt, and what became of it. */
+    /**
+     * One attempt, and what became of it.
+     *
+     * @param now the conversation as the site returned it after the click, when it
+     *            could be read. This is what gets stored, and nothing else: the
+     *            first live send kept a copy of its own message as well, which the
+     *            site's copy did not replace, and the conversation on disk was one
+     *            message longer than the real one from then on.
+     */
     public record Sent(String state, int before, int after, long tookMs, String note,
-                       List<String> names) {
+                       List<String> names, List<Shapes.Msg> now) {
+
+        public Sent(String state, int before, int after, long tookMs, String note,
+                    List<String> names) {
+            this(state, before, after, tookMs, note, names, List.of());
+        }
 
         public boolean ok() {
             return "ok".equals(state);
@@ -120,7 +162,7 @@ public class Messages {
      *               nobody recognised can still be described
      */
     public record Read(Shapes.Reading reading, String source, Map<String, Object> props,
-                       int pruned, List<Browser.Heard> heard) {
+                       int pruned, List<Browser.Heard> heard, String ears) {
     }
 
     /** What was recognised, and in which of the places it was looked for. */
@@ -128,7 +170,8 @@ public class Messages {
     }
 
     /** The page's own data and what it was sent, before anything is made of them. */
-    private record Raw(Map<String, Object> props, int pruned, List<Browser.Heard> heard) {
+    private record Raw(Map<String, Object> props, int pruned, List<Browser.Heard> heard,
+                       String ears) {
     }
 
     private final Browser browser;
@@ -203,28 +246,61 @@ public class Messages {
         });
     }
 
-    /** One lock, and the ears closed again whatever happens inside. */
+    /**
+     * One lock, the ears closed again whatever happens inside, and the tab put down.
+     *
+     * <p>Put down, because a mailbox page left open keeps asking the site whether
+     * anything is new, every few seconds, for as long as it stays open. Measured on
+     * the day: a tab left on the mailbox after a reading, then restored by the
+     * browser at every restart, until there were three of them asking at once from
+     * an address shared with everything else in the house. Once the question is
+     * answered, the tab goes back to an empty page.
+     *
+     * <p>Except in the two cases where a person has to look. A wall, or anything
+     * else that stopped the work, stays on screen, because that is what the viewer
+     * is for. And a send that could not be confirmed stays on screen, because "look
+     * at the conversation with your own eyes" is the advice that goes with it.
+     */
     private <T> T listening(java.util.function.Function<Page, T> work) {
         return browser.with(page -> {
+            boolean answered = false;
+            boolean somebodyShouldLook = false;
             try {
-                return work.apply(page);
+                T out = work.apply(page);
+                answered = true;
+                somebodyShouldLook = out instanceof Sent s
+                        && ("unconfirmed".equals(s.state()) || "duplicate".equals(s.state()));
+                return out;
             } finally {
                 browser.stopListening();
+                if (answered && !somebodyShouldLook) {
+                    rest(page);
+                }
             }
         });
+    }
+
+    private void rest(Page page) {
+        try {
+            browser.moved();
+            page.navigate("about:blank");
+        } catch (RuntimeException ignored) {
+            // A tab that would not go blank is still a tab, and the answer is in hand.
+        }
     }
 
     private Raw read(Page page) {
         Map<String, Object> raw = Json.map(page.evaluate(Js.NEXT_DATA));
         Double pruned = io.github.pharaphara.lbc.store.Ads.num(raw.get("pruned"));
         Map<String, Object> pp = raw.get("props") == null ? Map.of() : Json.map(raw.get("props"));
-        return new Raw(pp, pruned == null ? 0 : pruned.intValue(), browser.heard());
+        List<Browser.Heard> heard = browser.heard();
+        return new Raw(pp, pruned == null ? 0 : pruned.intValue(), heard, browser.listened());
     }
 
     private Read recognise(Raw raw, boolean inbox, String id) {
         Choice choice = choose(raw.props(), raw.heard(), inbox, id);
         return new Read(choice.reading(), choice.source(), raw.props(), raw.pruned(),
-                raw.heard());
+                raw.heard(), raw.ears());
     }
 
     /**
@@ -236,10 +312,15 @@ public class Messages {
      * answer. Which kind this site is was not known when this was written, and it
      * can change without notice, so both are read and the shape decides.
      *
-     * <p>An answer the page received can make a reading better and never emptier. A
-     * stray answer with an empty list under a likely name is not allowed to turn a
-     * page nobody could read into an empty mailbox: that is the one confusion this
-     * whole feature exists to prevent, so only the page itself may say "empty".
+     * <p>An answer the page received can make a reading better. It can only make
+     * one emptier on two signals at once: an empty list of conversations in it, and
+     * an address that names the same thing. A stray answer about something else,
+     * with an empty list under a likely name, is not allowed to turn a page nobody
+     * could read into an empty mailbox: that is the one confusion this whole feature
+     * exists to prevent. The address never decides what a mailbox is. It is only
+     * asked to agree, in the one case where the shape alone is too little to go on,
+     * because the measured mailbox arrives as an answer and an empty one has to be
+     * sayable.
      *
      * <p>Pure, so the choosing is pinned by frozen samples like the recognising.
      */
@@ -256,7 +337,10 @@ public class Messages {
             Shapes.Reading r = inbox ? Shapes.inbox(blob) : Shapes.thread(blob, wantedId);
             boolean better = r.usable()
                     || ("partial_structure".equals(r.state())
-                    && !"partial_structure".equals(best.reading().state()));
+                    && !"partial_structure".equals(best.reading().state()))
+                    || ("inbox_empty".equals(r.state())
+                    && "unknown_structure".equals(best.reading().state())
+                    && namesAListing(h.url()));
             if (better) {
                 // The keys reported stay the page's own: they describe the page, and
                 // "answer" would describe nothing.
@@ -274,22 +358,38 @@ public class Messages {
     private Composer composer(Page page) {
         Map<String, Object> raw = Json.map(page.evaluate(Js.COMPOSER));
         List<String> boxes = new ArrayList<>();
+        String chosen = null;
         String holds = "";
         for (Object o : Json.list(raw.get("boxes"))) {
             Map<String, Object> box = Json.map(o);
-            Object n = box.get("name");
-            if (boxes.isEmpty()) {
+            String n = box.get("name") == null ? "" : String.valueOf(box.get("name"));
+            boxes.add(n);
+            // By its name, exactly as the button is. Measured on the first dry run
+            // against the live site: the first box on a conversation page is the
+            // site's own search bar, and "the first thing that can be typed into"
+            // would have typed a message to a seller into a search for ads.
+            if (chosen == null && named(List.of(n), props.talk().composerNames()) != null) {
+                chosen = n;
                 Object v = box.get("value");
                 holds = v == null ? "" : String.valueOf(v);
             }
-            boxes.add(n == null ? "" : String.valueOf(n));
         }
         List<String> buttons = new ArrayList<>();
         for (Object o : Json.list(raw.get("buttons"))) {
             buttons.add(String.valueOf(o));
         }
-        return new Composer(!boxes.isEmpty(), boxes.isEmpty() ? null : boxes.get(0),
-                namedSendButton(buttons), holds, boxes, buttons);
+        return new Composer(chosen != null, chosen, namedSendButton(buttons), holds, boxes,
+                buttons);
+    }
+
+    /** Whether an address ends on a word for a list of conversations. */
+    private static boolean namesAListing(String url) {
+        if (url == null) {
+            return false;
+        }
+        String path = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        String last = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return List.of("conversations", "threads", "discussions", "inbox").contains(last);
     }
 
     /**
@@ -421,12 +521,26 @@ public class Messages {
                         + " actually notices.", List.of());
             }
 
+            // The page has to be on the conversation that was asked for, at the moment
+            // of typing and not merely when it was opened. The address keeps the
+            // conversation's id for as long as that conversation is the one shown,
+            // which was measured, so an address without it means the composer on
+            // screen belongs to somebody else.
+            if (id != null && !String.valueOf(page.url()).contains(id)) {
+                return new Sent("wrong_conversation", now, now, took(started),
+                        "the page is no longer on the conversation that was asked for, so"
+                        + " nothing was typed. Whatever is on screen now would have received"
+                        + " the message.", List.of());
+            }
+
             Composer found = composer(page);
             if (!found.found()) {
                 return new Sent("composer_not_found", now, now, took(started),
-                        "nothing on this page could be typed into, so nothing was typed."
-                        + " Buttons the page does have: " + String.join(" | ", found.buttons()),
-                        found.buttons());
+                        "no box on this page is named any of "
+                        + String.join(", ", props.talk().composerNames())
+                        + ", and a box is never chosen by position here, so nothing was typed."
+                        + " Boxes the page does have: " + String.join(" | ", found.boxes()),
+                        found.boxes());
             }
             if (found.button() == null) {
                 return new Sent("send_button_not_found", now, now, took(started),
@@ -442,7 +556,13 @@ public class Messages {
                         found.buttons());
             }
 
-            Locator box = page.getByRole(AriaRole.TEXTBOX).first();
+            Locator box = page.getByRole(AriaRole.TEXTBOX,
+                    new Page.GetByRoleOptions().setName(found.box()).setExact(true));
+            if (box.count() != 1) {
+                return new Sent("composer_not_found", now, now, took(started),
+                        box.count() + " boxes are named \"" + found.box() + "\" where exactly"
+                        + " one was expected, so nothing was typed.", found.boxes());
+            }
             box.fill(text);
             // Read it back before clicking anything. This is the cheap case of the
             // measured failure: if the text did not land, nothing has been sent and
@@ -466,10 +586,18 @@ public class Messages {
             }
             Walls.click(button);
 
-            Confirmation verdict = confirm(page, now, text, id);
+            Confirmed checked = confirm(page, now, text, id);
+            Confirmation verdict = checked.verdict();
+            List<Shapes.Msg> seenAfter = checked.reread() != null && checked.reread().countable()
+                    && !checked.reread().convos().isEmpty()
+                    ? checked.reread().convos().get(0).messages() : List.of();
             return new Sent(verdict.state(), verdict.before(), verdict.after(),
-                    took(started), verdict.note(), List.of());
+                    took(started), verdict.note(), List.of(), seenAfter);
         });
+    }
+
+    /** A verdict, and the reading it was reached on. */
+    private record Confirmed(Confirmation verdict, Shapes.Reading reread) {
     }
 
     /**
@@ -480,7 +608,7 @@ public class Messages {
      * unconfirmed and never to a retry: the message may well be sitting in that
      * conversation right now.
      */
-    private Confirmation confirm(Page page, int before, String text, String id) {
+    private Confirmed confirm(Page page, int before, String text, String id) {
         long deadline = System.currentTimeMillis() + props.talk().confirmWaitMs();
         Shapes.Reading last = null;
         while (System.currentTimeMillis() < deadline) {
@@ -495,16 +623,16 @@ public class Messages {
                 quiet(page);
                 last = recognise(read(page), false, id).reading();
             } catch (RuntimeException e) {
-                return new Confirmation("unconfirmed", before, before,
+                return new Confirmed(new Confirmation("unconfirmed", before, before,
                         "the conversation could not be read again after the click (" + e
                         + "). The message may well have been sent. Do not send it again: "
-                        + Walls.where(props.viewer()) + " and look.");
+                        + Walls.where(props.viewer()) + " and look."), null);
             }
             if (last.countable() && last.count() != before) {
                 break;
             }
         }
-        return verdict(before, text, last);
+        return new Confirmed(verdict(before, text, last), last);
     }
 
     /**
@@ -577,9 +705,22 @@ public class Messages {
         sleep(props.pace().renderPause());
         // Before the page moves, so the answers it asks for while opening are kept.
         browser.listen();
+        browser.moved();
         var response = page.navigate(url, new Page.NavigateOptions()
                 .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(45_000));
         Integer status = response == null ? null : response.status();
+        if (status != null && (status == 404 || status == 410)) {
+            // Said as what it is. The first live call landed on a 404 and reported a
+            // page it could not recognise, which was true and useless: the page was
+            // perfectly recognisable, as a page that does not exist.
+            throw new LbcException(LbcException.Kind.UNKNOWN_STRUCTURE,
+                    "the site answered " + status + " for " + url,
+                    "that address does not exist any more, so the site has moved it. This"
+                            + " is not an empty mailbox and not a wall. "
+                            + capitalised(Walls.where(props.viewer())) + ", follow the"
+                            + " site's own link to its messages, and report the address it"
+                            + " lands on.");
+        }
         quiet(page);
         Walls.acceptCookies(page);
         Walls.Outcome outcome = Walls.pass(page, browser::view, status);
@@ -603,6 +744,10 @@ public class Messages {
         } catch (RuntimeException ignored) {
             // A page that keeps chattering is still a page.
         }
+    }
+
+    private static String capitalised(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     /** Empty the composer, which is not the same verb as typing into it. */

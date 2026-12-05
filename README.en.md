@@ -370,15 +370,16 @@ ads at a time, and pages by url instead. It is slower, one render per page, and 
 answer says so in as many words rather than pretending otherwise. Pass the check
 once and the fast path opens by itself.
 
-**And messaging guesses no endpoint.** It is the constraint this project puts on
-itself everywhere, and it decided the whole design of that part: the shape of the
-site's messaging api has not been measured, so it is not written down anywhere as
-fact. LBC reads what the page renders, recognises conversations by their **shape**
-rather than by following a path of keys, and writes down the calls the page makes for
-itself without ever making one. A results blob runs close to a megabyte, so ads are
-recognised inside the page; a mailbox is tens of conversations, so the recognising
-happens in Java, where a frozen sample can pin it. That single move is what makes "we
-do not guess" and "all of it is testable offline" the same sentence.
+**And messaging asks for nothing the page did not ask for.** Measured: the mailbox
+page carries no conversation at all. It is drawn by the browser, which fetches the
+list once the page is open, then the messages of the conversation on screen. So LBC
+opens the page the way a person does, and reads **the answers the page received for
+itself**. It makes no request of its own and keeps no address to call: which of those
+answers is the mailbox is decided by its **shape**, never by where it came from, so
+the day the site moves its calls nothing here notices. A results blob runs close to a
+megabyte, so ads are recognised inside the page; a mailbox is tens of conversations,
+so the recognising happens in Java, where a frozen sample can pin it. That single move
+is what makes "we do not guess" and "all of it is testable offline" the same sentence.
 
 And one thing that is not about the site at all: **numbers never move.** An ad
 keeps the number it was given the first time it was seen. `ad(number=7)` means the
@@ -532,15 +533,39 @@ empty mailbox and an unreadable page look identical and mean opposite things;
 confusing them would be the worst mistake this tool could make, because every number
 after it would be wrong without looking wrong. A test forbids it by name.
 
-**What is honestly still to be measured.** The sending gesture was measured in
-September 2026 against another tool's browser, not inside this container. The button
-names and the shape of the messaging pages are therefore gathered at the top of a
-single file, each commented as such, and every reader returns the keys and the names
-it actually saw when it does not recognise a page. A pass of a few calls with a
-signed-in session is enough to pin them down, and `threads(debug=true)` writes the
-page's own data to disk for exactly that. Until then nothing calls a url nobody has
-seen: `status` writes down the calls the messaging page makes for itself, and never
-makes one.
+**A message nobody wrote is not theirs.** Also measured: a conversation carries
+messages the site sends by itself, "your offer was sent", "your payment is confirmed",
+and they arrive flagged exactly like something the other person said. LBC labels them
+`site`, apart from `them` and `YOU`. Without that, an assistant could quote a platform
+notice back to a seller as the seller's own words, which is precisely the untrue
+statement it is told never to make.
+
+**What was measured on the live site, and what was not.** On 5 December 2026, on a
+signed-in session: the mailbox, two conversations checked message for message against
+a journal kept by hand (thirteen messages in the journal, fourteen read: the thirteen
+in order and with the right authors, plus a reply that arrived after the journal ended
+and that nobody had seen), and **one real send**, to the account of the very person
+running the measurement, confirmed by counting: six messages before, seven after, one
+copy only. The three guards that refuse before typing were exercised on the site,
+sending nothing.
+
+That pass contradicted four things the code had assumed, and each would have been a
+wrong answer rather than an error. The mailbox was not at the address assumed. Its
+conversations were not in the page. The first box on a conversation page is the site's
+search bar, not the composer: "the first box that can be typed into" would have typed
+a message into a search for ads. And after the first send, the conversation on disk
+was one message longer than the real one. Each now has its test.
+
+What is **not** measured: the form that opens behind an ad's "Contacter" button. The
+ad's page and the button's name are, without clicking; opening that form on a
+stranger's ad was outside what the person had agreed to. So `contact` goes as far as
+the button with certainty, and past it types nothing unless it finds the box and the
+button it expects, saying what it found instead. `contact(dry=true)` stops at the
+button and clicks nothing.
+
+The day the site changes shape, `threads(debug=true)` and `thread(debug=true)` write
+to disk what the page carried and what it was sent: that is the instrument all of
+this was measured with.
 
 ## What it takes to run
 
@@ -636,6 +661,8 @@ exactly what you would hope, and the file's other values stay where they are.
 | `LBC_TALK_THREADS_PER_DAY` | `3` | Conversations **opened** per day. Never a cap on replies. |
 | `LBC_TALK_CONFIRM_WAIT_MS` | `15000` | How long to re-read a conversation before calling a send unconfirmed. |
 | `LBC_TALK_QUIET_MINUTES` | `60` | Under this, replying is flagged rather than refused. |
+| `LBC_TALK_SEND_BUTTON_NAMES` | `Envoyer mon message,…` | The names accepted for the send button. The first is measured. |
+| `LBC_TALK_COMPOSER_NAMES` | `Ecrire mon message,…` | The names accepted for the box a message is typed into. The first is measured, spelled the way the site spells it. |
 | `SERVER_PORT` | `8788` | Where MCP listens, over HTTP. |
 
 And one command line argument, `--stdio`, which replaces the HTTP server with a
@@ -686,12 +713,20 @@ take one with it.
   opened.tsv      date, time, ad, conversation. Append only, and it IS the daily counter.
   sent.jsonl      every attempt, confirmed or not, in full. Append only.
   convos.tsv      the number to conversation registry, which is why numbers never move
-  learned.json    the calls the messaging page makes for itself. Never called.
+  last-inbox.json   only on threads(debug=true): what the page carried and what it was sent
+  last-thread.json  the same for thread(debug=true)
   <conversation>/
     thread.json     the ad, the counterpart, the address, the state of the last read
-    messages.jsonl  one line per message, numbered, with who wrote it
+    messages.jsonl  one line per message ever seen, numbered, with who wrote it. Append only.
     seen.tsv        message key to number
+    live.txt        the messages the site held at its last complete reading
 ```
+
+What is shown and counted is the conversation as the site last gave it whole, not
+everything that ever passed through here. The count is what a reply is checked
+against, so it has to be the site's: a message written to disk twice must not make
+the conversation look longer than it is. Nothing is thrown away for all that, and a
+number is never handed out again.
 
 The daily count is never stored as a number: it is counted by reading the lines of a
 file that only grows. A derived count cannot drift, cannot be double counted by a
@@ -744,12 +779,10 @@ other four, saving 155 MB; the Windows install does the same sort and goes from
 
 ## Roadmap
 
-**Finish measuring messaging.** It is here, and the part that can be measured without
-the site is pinned offline. What is left needs a signed-in session: the exact shape of
-the messaging pages, the name of the composer, and whether a first message really goes
-through the ad's own form. All of it is gathered at the top of one file and every
-reader returns what it saw when it fails to recognise a page, so this is a pass of a
-few calls rather than a project.
+**Measuring a first contact all the way.** Reading and replying are proven on the live
+site. Opening a conversation from an ad is proven as far as the "Contacter" button and
+no further: it takes a real first message, written to somebody one actually means to
+write to, to see the form and confirm the send by counting.
 
 One reversal, worth stating rather than leaving to be discovered: this roadmap said
 autonomy would be "an explicit level rather than a default". The shipped level sends. A
@@ -758,9 +791,13 @@ have landed on the one person who had already decided. The cap on conversations 
 got tighter in exchange, because it is now the only barrier in front of the
 irreversible.
 
-**Paging a mailbox** past what a single render carries, once the call the page makes
-for itself has actually been observed. And **attachments and photos** in a
-conversation, which are not read at all today.
+**Paging a mailbox and a conversation.** LBC reads what the page loads when it opens:
+the site announces pages of fifty messages, and one page of the list. Past that it
+**says so** rather than pretending. A list that goes on returns a `!!` line, and a
+conversation longer than its first page can be read but refuses a reply, because a
+partial count cannot confirm a send. Scrolling the way a person does would lift that
+limit. And **attachments and photos** in a conversation, which are not read at all
+today.
 
 **Slimming the image.** 2.2 GB is what a real browser costs, but some of it
 comes back. A variant without the viewer removes 520 MB for anyone attaching to
