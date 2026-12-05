@@ -41,8 +41,23 @@ public class Browser implements AutoCloseable {
     public record Call(String method, String url, boolean keyed, long at) {
     }
 
+    /**
+     * One answer the page was sent, for itself.
+     *
+     * @param url  where it came from, without its query string
+     * @param json what it carried, parsed
+     */
+    public record Heard(String url, Object json) {
+    }
+
     /** The last few calls kept, which is plenty to read what a page does. */
     private static final int CALLS_KEPT = 50;
+
+    /** Answers kept while listening. A mailbox page makes a dozen calls, not sixty. */
+    private static final int ANSWERS_KEPT = 60;
+
+    /** Past this, an answer is not a mailbox, it is a bundle. */
+    private static final int ANSWER_MAX_CHARS = 2_000_000;
 
     /** A path that is about messaging rather than about ads. */
     private static final List<String> MESSAGING = List.of(
@@ -58,6 +73,8 @@ public class Browser implements AutoCloseable {
     private Page page;
     private volatile String webKey;
     private final List<Call> calls = new ArrayList<>();
+    private final List<com.microsoft.playwright.Response> overheard = new ArrayList<>();
+    private volatile boolean listening;
 
     public Browser(LbcProperties props, Chrome chrome) {
         this.props = props;
@@ -172,6 +189,92 @@ public class Browser implements AutoCloseable {
             }
             noteIfMessaging(request.method(), url, request.headers().get("api_key"));
         });
+        p.onResponse(response -> {
+            if (!listening) {
+                return;
+            }
+            // Only kept here, never read: reading a body from inside the callback
+            // that announces it is asking the library a question while it is still
+            // in the middle of answering one. The reading happens later, from the
+            // caller, once the page has gone quiet.
+            synchronized (overheard) {
+                overheard.add(response);
+                while (overheard.size() > ANSWERS_KEPT) {
+                    overheard.remove(0);
+                }
+            }
+        });
+    }
+
+    /**
+     * Start keeping what the page is sent, from nothing.
+     *
+     * <p>A mailbox that is drawn in the browser does not carry its conversations in
+     * the page: the page asks for them once it is open, and what matters is in the
+     * answer. So the answers the page receives for itself are kept, and read
+     * afterwards by the same shape walk that reads a page's own data.
+     *
+     * <p>This is listening, not asking. Nothing is requested from here, no address
+     * is written down as a thing to call, and which answer holds the mailbox is
+     * decided by what the answer looks like and not by where it came from. If the
+     * site moves its calls tomorrow, this does not notice.
+     */
+    public void listen() {
+        synchronized (overheard) {
+            overheard.clear();
+        }
+        listening = true;
+    }
+
+    /** Stop keeping answers, and let go of the ones kept. */
+    public void stopListening() {
+        listening = false;
+        synchronized (overheard) {
+            overheard.clear();
+        }
+    }
+
+    /**
+     * The json answers the page received since {@link #listen}, newest first.
+     *
+     * <p>Only what the page fetched for itself from the site, only json, only what
+     * arrived whole. Anything else is skipped without a word, because a body that
+     * cannot be read is the ordinary case here: a redirect, an image, a page that
+     * has moved on.
+     */
+    public List<Heard> heard() {
+        List<com.microsoft.playwright.Response> kept;
+        synchronized (overheard) {
+            kept = new ArrayList<>(overheard);
+        }
+        List<Heard> out = new ArrayList<>();
+        for (int i = kept.size() - 1; i >= 0; i--) {
+            com.microsoft.playwright.Response r = kept.get(i);
+            try {
+                String url = r.url();
+                if (url == null || !url.contains("leboncoin") || r.status() != 200) {
+                    continue;
+                }
+                String kind = r.request().resourceType();
+                if (!"xhr".equals(kind) && !"fetch".equals(kind)) {
+                    continue;
+                }
+                String type = r.headers().get("content-type");
+                if (type == null || !type.contains("json")) {
+                    continue;
+                }
+                String text = r.text();
+                if (text == null || text.isBlank() || text.length() > ANSWER_MAX_CHARS) {
+                    continue;
+                }
+                int q = url.indexOf('?');
+                out.add(new Heard(q > 0 ? url.substring(0, q) : url,
+                        io.github.pharaphara.lbc.Json.any(text)));
+            } catch (RuntimeException ignored) {
+                // Gone, or not json after all. The next one may be the mailbox.
+            }
+        }
+        return out;
     }
 
     /**

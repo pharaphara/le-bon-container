@@ -111,12 +111,24 @@ public class Messages {
         }
     }
 
-    /** A reading, plus what the page exposed on the way. */
-    public record Read(Shapes.Reading reading, Map<String, Object> props, int pruned) {
+    /**
+     * A reading, where it was read from, and what the page exposed on the way.
+     *
+     * @param source in words, because "which of the two did it come from" is the
+     *               first thing anybody asks when a reading looks wrong
+     * @param heard  the answers the page received for itself, kept so that a page
+     *               nobody recognised can still be described
+     */
+    public record Read(Shapes.Reading reading, String source, Map<String, Object> props,
+                       int pruned, List<Browser.Heard> heard) {
     }
 
-    /** The page's own data, before anything has been made of it. */
-    private record Raw(Map<String, Object> props, int pruned) {
+    /** What was recognised, and in which of the places it was looked for. */
+    public record Choice(Shapes.Reading reading, String source) {
+    }
+
+    /** The page's own data and what it was sent, before anything is made of them. */
+    private record Raw(Map<String, Object> props, int pruned, List<Browser.Heard> heard) {
     }
 
     private final Browser browser;
@@ -162,29 +174,43 @@ public class Messages {
 
     // ------------------------------------------------------------------ reading
 
-    /** The mailbox, read from what the page renders. */
+    /** The mailbox, read from what the page carries or from what it was sent. */
     public Read inbox() {
-        return browser.with(page -> {
+        return listening(page -> {
             park(page, MAILBOX_URL);
-            Raw raw = read(page);
-            return new Read(Shapes.inbox(raw.props()), raw.props(), raw.pruned());
+            return recognise(read(page), true, null);
         });
     }
 
-    /** One conversation. */
-    public Read thread(String url) {
-        return browser.with(page -> {
+    /**
+     * One conversation.
+     *
+     * @param id the site's own id for it, so that a page carrying several
+     *           conversations is read for the right one
+     */
+    public Read thread(String url, String id) {
+        return listening(page -> {
             park(page, url);
-            Raw raw = read(page);
-            return new Read(Shapes.thread(raw.props()), raw.props(), raw.pruned());
+            return recognise(read(page), false, id);
         });
     }
 
     /** What a page offers to type into. Reads only, types nothing. */
     public Composer probe(String url) {
-        return browser.with(page -> {
+        return listening(page -> {
             park(page, url);
             return composer(page);
+        });
+    }
+
+    /** One lock, and the ears closed again whatever happens inside. */
+    private <T> T listening(java.util.function.Function<Page, T> work) {
+        return browser.with(page -> {
+            try {
+                return work.apply(page);
+            } finally {
+                browser.stopListening();
+            }
         });
     }
 
@@ -192,7 +218,56 @@ public class Messages {
         Map<String, Object> raw = Json.map(page.evaluate(Js.NEXT_DATA));
         Double pruned = io.github.pharaphara.lbc.store.Ads.num(raw.get("pruned"));
         Map<String, Object> pp = raw.get("props") == null ? Map.of() : Json.map(raw.get("props"));
-        return new Raw(pp, pruned == null ? 0 : pruned.intValue());
+        return new Raw(pp, pruned == null ? 0 : pruned.intValue(), browser.heard());
+    }
+
+    private Read recognise(Raw raw, boolean inbox, String id) {
+        Choice choice = choose(raw.props(), raw.heard(), inbox, id);
+        return new Read(choice.reading(), choice.source(), raw.props(), raw.pruned(),
+                raw.heard());
+    }
+
+    /**
+     * Look in the page's own data, then in what the page was sent.
+     *
+     * <p>Two places, because a mailbox comes in two kinds. One that the server
+     * renders carries its conversations in the page. One that the browser draws
+     * carries nothing there, asks for them once it is open, and has them in the
+     * answer. Which kind this site is was not known when this was written, and it
+     * can change without notice, so both are read and the shape decides.
+     *
+     * <p>An answer the page received can make a reading better and never emptier. A
+     * stray answer with an empty list under a likely name is not allowed to turn a
+     * page nobody could read into an empty mailbox: that is the one confusion this
+     * whole feature exists to prevent, so only the page itself may say "empty".
+     *
+     * <p>Pure, so the choosing is pinned by frozen samples like the recognising.
+     */
+    public static Choice choose(Map<String, Object> props, List<Browser.Heard> heard,
+                                boolean inbox, String wantedId) {
+        Shapes.Reading own = inbox ? Shapes.inbox(props) : Shapes.thread(props, wantedId);
+        Choice best = new Choice(own, "the page's own data");
+        if (own.usable()) {
+            return best;
+        }
+        for (Browser.Heard h : heard == null ? List.<Browser.Heard>of() : heard) {
+            Map<String, Object> blob = new java.util.LinkedHashMap<>();
+            blob.put("answer", h.json());
+            Shapes.Reading r = inbox ? Shapes.inbox(blob) : Shapes.thread(blob, wantedId);
+            boolean better = r.usable()
+                    || ("partial_structure".equals(r.state())
+                    && !"partial_structure".equals(best.reading().state()));
+            if (better) {
+                // The keys reported stay the page's own: they describe the page, and
+                // "answer" would describe nothing.
+                best = new Choice(new Shapes.Reading(r.state(), r.convos(), own.keys(),
+                        r.missing()), "an answer the page received from " + h.url());
+            }
+            if (r.usable()) {
+                break;
+            }
+        }
+        return best;
     }
 
     /** One look at the page, which is both what to type into and what it holds. */
@@ -260,8 +335,9 @@ public class Messages {
      *               conversation nobody has read.
      * @param dry    run every check, find the composer and the button, send nothing.
      */
-    public Sent send(Permit permit, String url, String text, int seen, boolean dry) {
-        return gesture(permit, url, text, seen, dry, null);
+    public Sent send(Permit permit, String url, String id, String text, int seen,
+                     boolean dry) {
+        return gesture(permit, url, id, text, seen, dry, null);
     }
 
     /**
@@ -275,11 +351,11 @@ public class Messages {
     public Sent contact(Permit permit, String adId, String text, boolean dry) {
         // No count to compare against: a conversation that does not exist yet has no
         // messages, so there is nothing for the token to protect and -1 says so.
-        return gesture(permit, adUrl(adId), text, -1, dry, CONTACT_NAMES);
+        return gesture(permit, adUrl(adId), null, text, -1, dry, CONTACT_NAMES);
     }
 
-    private Sent gesture(Permit permit, String url, String text, int seen, boolean dry,
-                         List<String> openWith) {
+    private Sent gesture(Permit permit, String url, String id, String text, int seen,
+                         boolean dry, List<String> openWith) {
         if (permit == null) {
             throw new LbcException(LbcException.Kind.AUTONOMY, "no permission to send");
         }
@@ -287,7 +363,7 @@ public class Messages {
             throw new LbcException(LbcException.Kind.NOT_FOUND, "there is no message to send");
         }
         long started = System.currentTimeMillis();
-        return browser.with(page -> {
+        return listening(page -> {
             park(page, url);
 
             if (openWith != null) {
@@ -310,7 +386,7 @@ public class Messages {
                 settle();
             }
 
-            Shapes.Reading before = Shapes.thread(read(page).props());
+            Shapes.Reading before = recognise(read(page), false, id).reading();
 
             // A reading that cannot tell our messages from theirs cannot confirm a
             // send, and a send that cannot be confirmed is the one thing this refuses
@@ -390,7 +466,7 @@ public class Messages {
             }
             Walls.click(button);
 
-            Confirmation verdict = confirm(page, now, text);
+            Confirmation verdict = confirm(page, now, text, id);
             return new Sent(verdict.state(), verdict.before(), verdict.after(),
                     took(started), verdict.note(), List.of());
         });
@@ -404,15 +480,20 @@ public class Messages {
      * unconfirmed and never to a retry: the message may well be sitting in that
      * conversation right now.
      */
-    private Confirmation confirm(Page page, int before, String text) {
+    private Confirmation confirm(Page page, int before, String text, String id) {
         long deadline = System.currentTimeMillis() + props.talk().confirmWaitMs();
         Shapes.Reading last = null;
         while (System.currentTimeMillis() < deadline) {
             sleep(RECHECK_MS);
             try {
+                // From nothing each time: an answer kept from before the click would
+                // describe the conversation as it was, which is the one reading a
+                // confirmation must not be made from.
+                browser.listen();
                 page.reload(new Page.ReloadOptions()
                         .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(30_000));
-                last = Shapes.thread(read(page).props());
+                quiet(page);
+                last = recognise(read(page), false, id).reading();
             } catch (RuntimeException e) {
                 return new Confirmation("unconfirmed", before, before,
                         "the conversation could not be read again after the click (" + e
@@ -494,20 +575,33 @@ public class Messages {
      */
     private void park(Page page, String url) {
         sleep(props.pace().renderPause());
+        // Before the page moves, so the answers it asks for while opening are kept.
+        browser.listen();
         var response = page.navigate(url, new Page.NavigateOptions()
                 .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(45_000));
         Integer status = response == null ? null : response.status();
-        try {
-            page.waitForLoadState(LoadState.NETWORKIDLE,
-                    new Page.WaitForLoadStateOptions().setTimeout(8_000));
-        } catch (RuntimeException ignored) {
-            // A page that keeps chattering is still a page.
-        }
+        quiet(page);
         Walls.acceptCookies(page);
         Walls.Outcome outcome = Walls.pass(page, browser::view, status);
         if (!outcome.ok()) {
             throw new LbcException(LbcException.Kind.WALL, outcome.reason(),
                     Walls.advice(props.viewer(), outcome.reason(), outcome.attempt()));
+        }
+    }
+
+    /**
+     * Wait for the page to stop asking for things.
+     *
+     * <p>A mailbox drawn in the browser has nothing to show when its document has
+     * loaded: the conversations arrive afterwards. Reading before the page has gone
+     * quiet would read an empty shell and report it faithfully.
+     */
+    private static void quiet(Page page) {
+        try {
+            page.waitForLoadState(LoadState.NETWORKIDLE,
+                    new Page.WaitForLoadStateOptions().setTimeout(8_000));
+        } catch (RuntimeException ignored) {
+            // A page that keeps chattering is still a page.
         }
     }
 

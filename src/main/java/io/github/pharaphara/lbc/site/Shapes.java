@@ -167,14 +167,52 @@ public final class Shapes {
         return new Reading("ok", out, keys, List.of());
     }
 
-    /** The messages of one conversation page. */
+    /** The messages of one conversation page, when the page holds only that one. */
     public static Reading thread(Map<String, Object> pageProps) {
+        return thread(pageProps, null);
+    }
+
+    /**
+     * The messages of one conversation, out of a blob that may hold several.
+     *
+     * <p>A conversation page tends to carry more than the conversation: the list
+     * down the side comes along, each entry with its own last message. Reading every
+     * message in the blob would then count those as part of the open conversation,
+     * and a count that is wrong by the number of other conversations is exactly what
+     * a send must never be confirmed against.
+     *
+     * <p>So the conversation asked for is picked by its id when the blob holds
+     * several. When it cannot be picked, the answer is that it cannot, with how many
+     * there were. Guessing which one is open would be guessing the one number
+     * everything downstream depends on.
+     */
+    public static Reading thread(Map<String, Object> pageProps, String wantedId) {
         List<String> keys = new ArrayList<>(pageProps == null ? Set.of() : pageProps.keySet());
         if (pageProps == null || pageProps.isEmpty()) {
             return new Reading("unknown_structure", List.of(), keys,
                     List.of("anything at all: the page exposed no data"));
         }
-        List<Map<String, Object>> found = walk(pageProps, Shapes::looksLikeMessage, CAP);
+        Map<String, Object> scope = pageProps;
+        List<Map<String, Object>> held = walk(pageProps, Shapes::looksLikeConvo, CAP);
+        if (held.size() == 1) {
+            scope = held.get(0);
+        } else if (held.size() > 1) {
+            Map<String, Object> wanted = null;
+            for (Map<String, Object> c : held) {
+                String id = str(c, "id", "conversation_id", "conversationId", "thread_id");
+                if (wantedId != null && wantedId.equals(id)) {
+                    wanted = c;
+                    break;
+                }
+            }
+            if (wanted == null) {
+                return new Reading("unknown_structure", List.of(), keys,
+                        List.of("which of the " + held.size()
+                                + " conversations in this data is the one that was asked for"));
+            }
+            scope = wanted;
+        }
+        List<Map<String, Object>> found = walk(scope, Shapes::looksLikeMessage, CAP);
         if (found.isEmpty()) {
             if (emptyMailbox(pageProps)) {
                 return new Reading("inbox_empty", List.of(), keys, List.of());
@@ -185,7 +223,10 @@ public final class Shapes {
         for (Map<String, Object> m : found) {
             msgs.add(message(m));
         }
-        Map<String, Object> about = first(walk(pageProps, Shapes::looksLikeConvo, 1));
+        // The conversation these messages were read out of, and not merely the first
+        // one in the data: its name and its ad are what the answer is labelled with.
+        Map<String, Object> about = scope == pageProps
+                ? first(walk(pageProps, Shapes::looksLikeConvo, 1)) : scope;
         Convo one = new Convo(str(about, "id", "conversation_id", "conversationId"),
                 adId(about), who(about), str(about, "url", "link"),
                 msgs.isEmpty() ? null : msgs.get(msgs.size() - 1).at(), msgs, 0);

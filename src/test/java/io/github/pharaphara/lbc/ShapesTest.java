@@ -125,6 +125,38 @@ class ShapesTest {
     }
 
     @Test
+    void aPageHoldingSeveralConversationsIsReadForTheOneAskedFor() {
+        // A conversation page carries the list down the side as well, each entry
+        // with its own last message. Counting those as part of the open conversation
+        // would be wrong by exactly the number of other conversations, and that count
+        // is what a send is confirmed against.
+        Map<String, Object> both = Fixtures.object("inbox-rendered.json");
+        Shapes.Reading second = Shapes.thread(both, "c-2104");
+        assertEquals("ok", second.state());
+        assertEquals(1, second.count(), "only the messages of the conversation asked for");
+        assertEquals("Dominique", second.convos().get(0).who());
+        assertEquals("them", second.last().side());
+
+        Shapes.Reading first = Shapes.thread(both, "c-7781");
+        assertEquals("Camille", first.convos().get(0).who());
+        assertEquals("you", first.last().side());
+    }
+
+    @Test
+    void severalConversationsAndNoWayToTellWhichIsRefused() {
+        // Guessing which conversation is the open one would be guessing the one
+        // number everything downstream depends on.
+        Map<String, Object> both = Fixtures.object("inbox-rendered.json");
+        for (String unhelpful : new String[] {null, "c-nowhere"}) {
+            Shapes.Reading r = Shapes.thread(both, unhelpful);
+            assertEquals("unknown_structure", r.state());
+            assertFalse(r.countable());
+            assertTrue(r.missing().get(0).contains("2 conversations"),
+                    "it has to say how many it found: " + r.missing());
+        }
+    }
+
+    @Test
     void theWalkStopsInsteadOfRunningForever() {
         // A blob can be pathological, and a reader that never returns is worse than
         // one that returns something short and says so.

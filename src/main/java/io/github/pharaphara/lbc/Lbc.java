@@ -516,15 +516,29 @@ public class Lbc {
         List<String> warnings = new ArrayList<>();
         Map<String, Object> data = new LinkedHashMap<>();
         String state = "ok";
+        String from = null;
 
         if (!offline) {
             io.github.pharaphara.lbc.site.Messages.Read read = messages.inbox();
             io.github.pharaphara.lbc.site.Shapes.Reading seen = read.reading();
             data.put("reading", seen.state());
             data.put("keys", seen.keys());
+            data.put("source", read.source());
+            data.put("heard", described(read.heard()));
             if (debug) {
-                java.nio.file.Path f = talk.note("last-inbox.json", Json.pretty(read.props()));
-                warnings.add("the page's own data, pruned, was written to " + f
+                Map<String, Object> dump = new LinkedHashMap<>();
+                dump.put("props", read.props());
+                List<Map<String, Object>> answers = new ArrayList<>();
+                for (io.github.pharaphara.lbc.browser.Browser.Heard h : read.heard()) {
+                    Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("url", h.url());
+                    one.put("json", h.json());
+                    answers.add(one);
+                }
+                dump.put("heard", answers);
+                java.nio.file.Path f = talk.note("last-inbox.json", Json.pretty(dump));
+                warnings.add("the page's own data, pruned, and the " + answers.size()
+                        + " answer(s) it received were written to " + f
                         + " so somebody can read what the site actually sends");
             }
             if (read.pruned() > 0) {
@@ -537,6 +551,10 @@ public class Lbc {
                         + " your conversations");
                 lines.add("looked for: " + join(seen.missing()));
                 lines.add("keys the page exposed: " + join(seen.keys()));
+                List<String> answers = described(read.heard());
+                lines.add("answers the page received while opening: "
+                        + (answers.isEmpty() ? "none" : String.valueOf(answers.size())));
+                answers.forEach(a -> lines.add("  " + a));
                 lines.add("!! this is not an empty mailbox. An empty mailbox and an unreadable"
                         + " page are different answers and this is the second one.");
                 lines.add("- " + io.github.pharaphara.lbc.site.Walls.where(props.viewer())
@@ -552,6 +570,9 @@ public class Lbc {
             for (io.github.pharaphara.lbc.site.Shapes.Convo c : seen.convos()) {
                 remember(c);
             }
+            if (!seen.convos().isEmpty()) {
+                from = read.source();
+            }
         }
 
         // Numbering happens here, where a write is expected, and never in a listing:
@@ -566,6 +587,11 @@ public class Lbc {
                 + " | autonomy: " + props.autonomy()
                 + " | " + talk.openedToday() + " of " + props.talk().threadsPerDay()
                 + " new conversations used today");
+        if (from != null) {
+            // Said every time, because which of the two places a mailbox was read from
+            // is the first question when a reading looks wrong.
+            lines.add("recognised in " + from);
+        }
         if ("inbox_empty".equals(state)) {
             lines.add("the mailbox was recognised and it holds nothing: no conversation at all.");
         }
@@ -601,7 +627,8 @@ public class Lbc {
                         "conversation \"" + slug + "\" has no address stored",
                         "call the threads tool first, which is what learns where it lives");
             }
-            io.github.pharaphara.lbc.site.Messages.Read read = messages.thread(url);
+            io.github.pharaphara.lbc.site.Messages.Read read =
+                    messages.thread(url, str(meta.get("id")));
             io.github.pharaphara.lbc.site.Shapes.Reading seen = read.reading();
             state = seen.state();
             meta.put("state", seen.state());
@@ -695,7 +722,8 @@ public class Lbc {
                     Map.of("thread", slug, "messages", known.size()));
         }
         return deliver(permit, slug, str(meta.get("adId")), "reply", text, dry,
-                () -> messages.send(permit, url, text, seen == null ? -1 : seen, dry));
+                () -> messages.send(permit, url, str(meta.get("id")), text,
+                        seen == null ? -1 : seen, dry));
     }
 
     /**
@@ -848,6 +876,30 @@ public class Lbc {
         data.put("confirmed", out.ok());
         data.put("names", out.names());
         return new Result(out.state(), lines, data);
+    }
+
+    /**
+     * What the page was sent, in a line each: where from, and the keys it carried.
+     *
+     * <p>Keys and never values. This is printed when a mailbox could not be read,
+     * to show its shape to whoever has to teach the reader about it, and the shape
+     * is in the names. The contents are somebody's conversations.
+     */
+    private static List<String> described(List<io.github.pharaphara.lbc.browser.Browser.Heard> heard) {
+        List<String> out = new ArrayList<>();
+        for (io.github.pharaphara.lbc.browser.Browser.Heard h : heard) {
+            if (out.size() >= 15) {
+                out.add("and " + (heard.size() - 15) + " more");
+                break;
+            }
+            Object j = h.json();
+            String shape = j instanceof Map<?, ?> m
+                    ? "{" + String.join(", ", m.keySet().stream().map(String::valueOf)
+                            .limit(12).toList()) + "}"
+                    : j instanceof List<?> l ? "a list of " + l.size() : "a bare value";
+            out.add(h.url() + "  " + shape);
+        }
+        return out;
     }
 
     /** Remember a conversation, and deliberately not its messages. */

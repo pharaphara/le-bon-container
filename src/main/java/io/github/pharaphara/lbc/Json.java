@@ -30,6 +30,16 @@ public final class Json {
         return MAPPER.readValue(json, ARRAY);
     }
 
+    /**
+     * Whatever a text turns out to be: an object, a list, or a bare value.
+     *
+     * <p>For json whose shape nobody chose. A response a page received may be a list
+     * at the top, where a page's own data is always an object.
+     */
+    public static Object any(String json) {
+        return MAPPER.readValue(json, Object.class);
+    }
+
     public static String write(Object value) {
         return MAPPER.writeValueAsString(value);
     }
