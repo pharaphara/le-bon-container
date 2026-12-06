@@ -150,7 +150,9 @@ public class Browser implements AutoCloseable {
         String cdp = props.attachedByHand() ? props.cdpUrl() : chrome.start();
         settleTheDriver();
         try {
-            playwright = Playwright.create();
+            playwright = Playwright.create(new Playwright.CreateOptions()
+                    .setEnv(Drivers.env(cdp != null && !cdp.isBlank())));
+            claimTheDriver();
             if (cdp != null && !cdp.isBlank()) {
                 attached = playwright.chromium().connectOverCDP(cdp);
                 // The first context is THE profile, with the consents already
@@ -186,21 +188,35 @@ public class Browser implements AutoCloseable {
     /**
      * Give the library's node runtime a home of its own.
      *
-     * <p>Playwright ships a node runtime inside a jar and unpacks it on first use,
-     * by default into the system temp directory. On Windows that is a directory the
-     * system empties behind your back, so 35 MB came out again on every start. A
-     * directory next to the profile means it happens once.
+     * <p>Playwright ships a node runtime inside a jar and unpacks it every time it
+     * starts, by default into the system temp directory. On Windows that is a
+     * directory the system empties behind your back, which pulls the runtime out
+     * from under a running session. So it goes into a directory next to the profile.
+     *
+     * <p>Which makes clearing it our job, and for a while nobody did it: see
+     * {@link Drivers}. The runtimes left by starts that are over are removed here,
+     * before a new one is unpacked.
      */
     private static void settleTheDriver() {
-        if (System.getProperty("playwright.driver.tmpdir") != null) {
-            return;
-        }
-        java.nio.file.Path dir = io.github.pharaphara.lbc.config.Home.dir("driver");
+        String already = System.getProperty("playwright.driver.tmpdir");
+        java.nio.file.Path dir = already != null ? java.nio.file.Path.of(already)
+                : io.github.pharaphara.lbc.config.Home.dir("driver");
         try {
             java.nio.file.Files.createDirectories(dir);
             System.setProperty("playwright.driver.tmpdir", dir.toString());
-        } catch (java.io.IOException ignored) {
+            Drivers.sweep(dir, ProcessHandle.current().pid(),
+                    pid -> ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false),
+                    System.currentTimeMillis());
+        } catch (java.io.IOException | RuntimeException ignored) {
             // The default temp directory is a perfectly good fallback.
+        }
+    }
+
+    /** Sign the runtime that was just unpacked, so a later start knows it is ours. */
+    private static void claimTheDriver() {
+        String dir = System.getProperty("playwright.driver.tmpdir");
+        if (dir != null) {
+            Drivers.claim(java.nio.file.Path.of(dir), ProcessHandle.current().pid());
         }
     }
 
