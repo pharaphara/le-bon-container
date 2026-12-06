@@ -1,0 +1,6 @@
+{
+  "layout": {"header": {"logo": "lbc", "nav": ["Recherche", "Deposer une annonce"]}},
+  "seo": {"title": "Leboncoin", "canonical": "https://www.leboncoin.fr/"},
+  "featureFlags": {"newNav": true, "darkMode": false},
+  "i18n": {"locale": "fr-FR"}
+}

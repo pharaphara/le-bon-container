@@ -15,16 +15,53 @@ vrai navigateur, à travers [MCP](https://modelcontextprotocol.io).
 
 ![build](https://github.com/pharaphara/le-bon-container/actions/workflows/build.yml/badge.svg)
 
+Vous parlez à votre assistant en français, il se sert de Leboncoin comme vous le
+feriez, dans un vrai navigateur et avec votre propre session. Il sait **sonder un
+marché**, **creuser une annonce**, **lire votre messagerie** et **répondre dans une
+conversation**, assez bien pour mener une négociation sur un objet.
+
 Une application à installer sur votre machine, ou un conteneur si vous préférez.
-Neuf outils, et des résultats exploitables par un assistant : les repères de marché
-d'abord, un tableau compact ensuite, le détail complet sur le disque, et des
-numéros d'annonces qui ne bougent jamais.
+Quatorze outils, et des réponses faites pour être lues par un assistant : les repères
+d'abord, un tableau compact ensuite, le détail complet sur le disque, et des numéros
+qui ne bougent jamais.
+
+**S'en servir**
+[Ce qu'on peut en faire](#ce-quon-peut-en-faire) ·
+[Trois façons de l'utiliser](#trois-façons-de-lutiliser) ·
+[Les outils](#les-outils)
+
+**L'installer**
+[Installation](#installation) ·
+[Brancher un client](#brancher-un-client) ·
+[Configuration](#configuration)
+
+**Comprendre**
+[Comment ça marche](#comment-ça-marche) ·
+[La messagerie, et ce qu'elle refuse de faire](#la-messagerie-et-ce-quelle-refuse-de-faire) ·
+[Aucun déguisement](#aucun-déguisement-jamais) ·
+[Feuille de route](#feuille-de-route)
+
+## Ce qu'on peut en faire
+
+Six usages, du plus courant au plus engageant. Pour chacun : ce que vous dites, ce
+que l'assistant appelle, et ce qui revient. Les exemples sont dans le format
+des réponses, parfois raccourcies, avec des contenus inventés.
+
+Les catégories et les valeurs de filtres se disent avec les mots du site
+(« Voitures », « électrique », « particulier »). Les outils répondent en anglais,
+comme le code. Seule la documentation est bilingue.
+
+### 1. Prendre la température d'un marché
+
+> « Combien se vend un VTT électrique d'occasion autour de Rodez, à moins de
+> 1 500 € ? »
+
+L'assistant appelle `search`, qui ramène une centaine d'annonces en un rendu de page
+et un appel, puis `stats` s'il veut un prix médian par marque ou par année.
 
 ```
-search "vtt electrique", place 12, price max 1500
-
 search "vtt-electrique-8778" | 47 announced | 46 collected | 1 calls
-prices: median 915 EUR, middle half 500 EUR to 1 250 EUR, range 30 EUR to 1 500 EUR
+prices: median 915 €, middle half 500 € to 1 250 €, range 30 € to 1 500 €
 market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 ---
   n      price  place              age   by   title
@@ -36,10 +73,148 @@ market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 - more: results(offset=25) for the remaining 21
 ```
 
-Les catégories et les valeurs de filtres se disent avec les mots du site
-(« Voitures », « électrique », « particulier »). Les outils répondent en anglais,
-comme le code. Seule la documentation est
-bilingue.
+Ce qui compte est au-dessus du tableau : la médiane, la moitié centrale des prix,
+l'âge médian des annonces, et combien ont été remontées, ce qui dit qu'un prix
+demandé ne passe pas. Les lignes `!!` disent ce que le site a fait de votre demande
+sans vous prévenir.
+
+### 2. Trier et creuser, sans rien redemander au site
+
+> « Montre-moi seulement les particuliers à moins de 1 000 €, du moins cher au plus
+> cher. Et détaille-moi le 7. »
+
+`results` filtre et trie ce qui est déjà sur le disque, autant de fois qu'on veut.
+`ad` rend tout ce que le site sait d'une annonce : description entière, attributs,
+vendeur, nombre de photos. **Aucun des deux ne touche au réseau**, parce que la liste
+des résultats porte déjà tout. Et le 7 reste le 7 : un numéro est donné la première
+fois qu'une annonce est vue et ne change plus, même après un tri.
+
+### 3. Vérifier qu'une annonce tient toujours
+
+> « Le 7 est-il encore en vente, et au même prix ? »
+
+`ad(number=7, refresh=true)` retourne voir la page de l'annonce et dit ce qui a
+changé depuis la collecte :
+
+```
+!! changed since it was collected: price: 1 050 € becomes 950 €
+```
+
+C'est la seule chose qu'une visite apprend en plus : si le prix a bougé, ou si c'est
+vendu.
+
+### 4. Lire sa messagerie
+
+> « Est-ce que quelqu'un m'a répondu ? »
+
+`threads` liste les conversations du compte connecté dans le navigateur :
+
+```
+read from the site | 2 conversations | autonomy: full | 0 of 3 new conversations used today
+---
+  n  with                 read    last  by     about
+  1  Camille                 -     3 h  ?      Table en chêne avec rallonges
+  2  Dominique               4    12 j  YOU    Lampe de bureau
+```
+
+Puis `thread(number=1)` ouvre une conversation, chaque message étiqueté par son
+auteur :
+
+```
+with Camille | ad 1000000001 | 4 messages
+about: Table en chêne avec rallonges
+[1] YOU   2026-03-02T15:20:09+0000
+    Bonjour, votre table est-elle toujours disponible ?
+[2] them  2026-03-02T15:21:27+0000
+    Bonjour, oui toujours disponible. On l'a depuis six ans.
+[3] YOU   2026-03-10T15:59:47+0000
+    Merci. Mon offre à 300 € reste valable si vous ne trouvez pas preneur.
+[4] them  2026-03-10T18:25:24+0000
+    D'accord, bonne soirée
+they wrote last, about 3 h ago.
+- to answer: reply(number=1, seen=4, text=…)
+- facts here are only what they wrote to you and what their own photos show.
+```
+
+Trois étiquettes, et la troisième compte : `YOU`, `them`, et `site` pour les messages
+que la plateforme envoie d'elle-même (« votre offre a bien été envoyée »). Ceux-là ne
+sont les mots de personne, et l'assistant ne doit pas les citer comme tels.
+
+### 5. Répondre, et tenir une négociation
+
+> « Réponds-lui que je passe samedi matin si ça lui va. »
+
+`reply` envoie **un** message dans une conversation qui existe :
+
+```
+reply | ok | 4 to 5 messages | 27772 ms
+sent, one copy only. The conversation now has 5 messages.
+```
+
+Le message est tapé dans la page, le bouton est cliqué par son nom, puis la
+conversation est relue et les messages recomptés : c'est ce recomptage qui dit
+« envoyé », pas le clic. L'outil refuse de lui-même dans trois cas, avant de taper
+quoi que ce soit : si le dernier message est déjà le vôtre (deux d'affilée, ça se lit
+comme de l'empressement), si la conversation a bougé depuis votre lecture, ou si ce
+texte exact vient déjà de partir. `sent` montre tout ce qui est parti d'ici, texte
+intégral, échecs compris.
+
+Une règle qu'aucun code ne peut tenir à la place de l'assistant, et qui est écrite
+là où il la relit à chaque tour : **on n'énonce jamais un fait faux.** Pas de
+concurrent inventé, pas de délai inventé. Les seuls faits d'une négociation sont ce
+que l'autre a écrit et ce que montrent ses photos.
+
+### 6. Écrire à un vendeur pour la première fois
+
+> « Demande au vendeur de l'annonce 3 si elle est toujours disponible. »
+
+`contact` ouvre **une** conversation sur une annonce. C'est le seul outil plafonné :
+trois nouvelles conversations par jour, jamais deux fois la même annonce, parce que
+beaucoup de messages dans un fil c'est une négociation et beaucoup de fils ouverts
+chez des inconnus c'est du spam.
+
+C'est aussi le moins éprouvé, et autant le savoir : lire et répondre ont été mesurés
+de bout en bout sur le vrai site, alors que le premier contact l'est jusqu'au bouton
+« Contacter » et pas au-delà. Commencez par `contact(dry=true)`, qui va jusqu'au
+bouton et ne clique sur rien. Le détail est dans [ce qui a été mesuré et ce qui ne
+l'a pas été](#la-messagerie-et-ce-quelle-refuse-de-faire).
+
+### Et quand quelque chose cloche
+
+| Ce que vous voyez | Ce que ça veut dire | Quoi faire |
+|---|---|---|
+| `state: wall` | Le site demande de prouver qu'on est humain. | Ouvrir le navigateur, passer le contrôle à la main, relancer. Ne pas insister. |
+| Une recherche revient trop large | Le site a ignoré un filtre sans le dire. | `filters` compare l'adresse demandée à ce que le site en a gardé. |
+| `unknown_structure` | Une page n'a pas été reconnue. **Ce n'est pas une boîte vide.** | Relancer avec `debug=true`, qui écrit ce que la page portait. |
+| `not_sent` | Le clic a eu lieu et rien n'est parti. | Relire la conversation, puis réessayer. |
+| `unconfirmed` | L'envoi est peut-être parti. | Regarder la conversation de ses yeux. **Ne pas renvoyer.** |
+| « accès temporairement restreint » | Le site a mis l'adresse au coin. | Arrêter, attendre. Cliquer n'y change rien. |
+
+`status` dit comment tout est câblé, et `status(browser=true)` demande au navigateur
+ce qu'il annonce de lui-même.
+
+## Trois façons de l'utiliser
+
+Le même outil, trois installations, selon l'endroit où vous voulez que le navigateur
+vive.
+
+| | Sur votre ordinateur | En conteneur, à la maison | Avec votre propre navigateur |
+|---|---|---|---|
+| Pour qui | Vous seul, sur votre poste. | Un serveur, un NAS, plusieurs clients. | Qui a déjà un Chromium connecté quelque part. |
+| Ce qu'on installe | Un `.msi` ou un `.dmg`, environ 100 Mo. | `docker compose up -d`, une image de 2,2 Go. | L'un ou l'autre, plus `LBC_CDP_URL`. |
+| Le navigateur | Le Chrome ou l'Edge déjà sur la machine. | Un Chromium dans le conteneur. | Le vôtre, avec sa session. |
+| Où passer le contrôle | Dans la fenêtre qui s'ouvre. | Sur <http://localhost:7900>. | Dans votre navigateur. |
+| Comment l'assistant lui parle | Il le lance lui-même (`--stdio`). | En HTTP, sur le port 8788. | Selon l'installation choisie. |
+| Reste allumé | Le temps de la conversation. | Tout le temps, session au chaud. | Selon l'installation choisie. |
+| Où mettre un réglage | `settings.yaml` | `compose.yaml` | L'un ou l'autre. |
+
+Dans le doute : sur votre ordinateur si vous vous en servez de temps en temps, en
+conteneur si plusieurs assistants doivent partager la même session ou si vous voulez
+qu'il tourne sans votre poste allumé.
+
+Dans les trois cas, **une chose vous revient, une fois** : ouvrir le navigateur,
+passer le contrôle anti-robot s'il apparaît, et vous connecter à votre compte si vous
+voulez la messagerie. Le profil s'en souvient ensuite.
 
 ## Installation
 
@@ -80,7 +255,7 @@ comme n'importe quel programme qu'ils ne connaissent pas.
 
 **3. Dites à votre assistant où le trouver.**
 
-Cet outil ne se pilote pas tout seul : il met neuf outils à la disposition d'un
+Cet outil ne se pilote pas tout seul : il met quatorze outils à la disposition d'un
 assistant qui sait parler [MCP](https://modelcontextprotocol.io), Claude en
 application de bureau par exemple. Dans la configuration des serveurs MCP de votre
 assistant, ajoutez ceci.
@@ -346,17 +521,45 @@ que d'en ouvrir un deuxième.
 
 ## Les outils
 
-| Outil | Ce qu'il fait |
-|---|---|
-| `search` | Collecte une recherche. Un rendu de page, puis la pagination par appels de données. Rend les repères, puis un tableau. |
-| `results` | Relit ce qui a été collecté : filtrer et trier, hors ligne, autant de fois qu'on veut. |
-| `ad` | Tout sur une annonce, sans réseau. `refresh=true` va revérifier sur le site. |
-| `stats` | Le marché en chiffres, éventuellement groupé par marque, année, ville ou vendeur. |
-| `filters` | Ce que le site a retenu d'une URL de recherche, et ce qu'il a jeté en silence. |
-| `categories` | Les 45 catégories mesurées, ou le sondage d'un identifiant à la demande. |
-| `searches` | Ce qui est sur le disque, et la recherche que les autres outils visent par défaut. |
-| `forget` | Supprime une recherche et ses annonces. |
-| `status` | Comment le conteneur est câblé, et où cliquer si un mur apparaît. |
+Quatorze, rangés par ce qu'on en fait. La colonne de droite dit ce que l'appel coûte
+au site, parce que c'est ce qui décide si l'on peut le répéter sans y penser.
+
+**Chercher et comparer**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `search` | Collecte une recherche. Rend les repères de marché, puis un tableau. | Un rendu de page, puis un appel par centaine d'annonces. |
+| `results` | Relit ce qui a été collecté : filtrer, trier, paginer. | Rien. |
+| `ad` | Tout sur une annonce. `refresh=true` retourne voir si le prix a bougé. | Rien, ou un rendu avec `refresh`. |
+| `stats` | Le marché en chiffres, éventuellement par marque, année, ville ou vendeur. | Rien. |
+| `filters` | Ce que le site a retenu d'une adresse de recherche, et ce qu'il a jeté en silence. | Un rendu. |
+| `categories` | Les 45 catégories mesurées, ou le sondage d'un identifiant. | Rien, ou un rendu par sondage. |
+
+**Lire ses messages**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `threads` | Les conversations de la boîte : avec qui, sur quelle annonce, depuis quand. | Un rendu, ou rien avec `offline`. |
+| `thread` | Une conversation, tous ses messages, chacun étiqueté par son auteur. | Un rendu, ou rien avec `offline`. |
+
+**Écrire**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `reply` | **Un** message dans une conversation qui existe. Un clic, aucune reprise. | Un rendu, l'envoi, une relecture. |
+| `contact` | Ouvre **une** conversation sur une annonce. Le seul outil plafonné. | Un rendu, l'envoi, une relecture. |
+| `sent` | Tout ce qui est parti d'ici, texte intégral, échecs compris. | Rien. |
+
+**Tenir la maison**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `searches` | Les recherches sur le disque, et celle que les autres outils visent par défaut. | Rien. |
+| `forget` | Supprime une recherche et ses annonces. Les conversations ne sont jamais touchées. | Rien. |
+| `status` | Comment tout est câblé, et où cliquer si un mur apparaît. | Rien. |
+
+`reply` et `contact` acceptent `dry=true` : toutes les vérifications sont faites, la
+zone de saisie et le bouton sont trouvés et nommés, et rien n'est envoyé.
 
 ## Comment ça marche
 
@@ -390,11 +593,26 @@ elle-même, une trentaine d'annonces à la fois, et on pagine par l'URL. C'est p
 lent, un rendu par page, et la réponse le dit en toutes lettres au lieu de faire
 semblant. Passez le contrôle une fois et la voie rapide s'ouvre d'elle-même.
 
+**Et la messagerie n'appelle rien que la page n'ait appelé.** Mesuré : la page de
+messagerie ne porte aucune conversation. Elle est dessinée par le navigateur, qui va
+chercher la liste une fois la page ouverte, puis les messages de la conversation
+affichée. L'outil ouvre donc la page comme une personne, et lit **les réponses que la
+page a reçues pour elle-même**. Il n'émet aucune requête de son côté et ne garde
+aucune adresse à appeler : laquelle de ces réponses est la boîte se décide à sa
+**forme**, jamais à sa provenance, si bien que le jour où le site déplace ses appels,
+rien ne s'en aperçoit ici. Un blob de résultats pèse près d'un mégaoctet, donc les
+annonces sont reconnues dans la page ; une boîte de messages tient dans quelques
+dizaines de conversations, donc la reconnaissance se fait en Java, où un échantillon
+figé peut la fixer. C'est ce seul déplacement qui rend « on ne devine pas » et « tout
+est testable hors ligne » la même phrase.
+
 Et une dernière chose, qui ne tient pas au site : **les numéros ne bougent
 jamais.** Une annonce garde le numéro reçu la première fois qu'on l'a vue.
 `ad(number=7)` désigne la même annonce dix messages plus tard, après deux pages de
-plus et un tri par prix. Cette seule propriété rend supportable une longue
-conversation avec une place de marché.
+plus et un tri par prix. Une conversation et un message aussi, et pour une raison de
+plus : une boîte est listée du plus récent au plus ancien, donc une position veut dire
+autre chose chaque fois que quelqu'un vous écrit. Cette seule propriété rend
+supportable une longue conversation avec une place de marché.
 
 ## Les catégories sont mesurées, pas recopiées
 
@@ -479,6 +697,116 @@ C'est le défaut contre lequel ce projet est bâti. Un tableau qui a perdu un ti
 ses lignes sans le dire se lit exactement comme un marché étroit, et un assistant
 n'a aucun moyen de faire la différence.
 
+## La messagerie, et ce qu'elle refuse de faire
+
+Un assistant peut lire ses conversations et répondre dedans, assez bien pour mener
+seul une négociation sur un objet. C'est la partie du projet qui écrit à de vraies
+personnes, donc c'est la seule qui soit construite à partir d'échecs plutôt qu'à
+partir d'une idée.
+
+**Profondeur, pas largeur.** Beaucoup d'échanges dans une même conversation, c'est
+une négociation. Beaucoup de conversations ouvertes avec des inconnus, c'est du
+spam, et aucun réglage de ce conteneur n'en fera autre chose. Le plafond est donc
+sur les conversations **ouvertes** et jamais sur les réponses : trois par jour, et
+jamais deux fois la même annonce. Un second message sur une annonce déjà contactée
+est une réponse. Le compteur est un fichier qui ne fait que grandir, donc redémarrer
+ne rend pas un essai gratuit, et il compte les **tentatives** et non les
+confirmations : un message qui a peut-être atteint quelqu'un compte comme un message
+parti.
+
+**Trois niveaux, et celui qui est livré envoie.**
+
+| niveau | `threads` `thread` `sent` | `reply` | `contact` |
+|---|---|---|---|
+| `read` | oui | non | non |
+| `reply` | oui | oui | non |
+| `full` (**livré**) | oui | oui | oui, dans la limite du plafond |
+
+C'est un choix, pas un oubli : un outil fait pour négocier et livré muet ne négocie
+pas. `read` est là pour qui veut l'inverse. Aucun niveau n'achète, ne paie ni ne
+touche un bouton d'achat, parce qu'aucun code ici ne le fait. Et techniquement, le
+niveau n'est pas un `if` qu'on peut oublier : la méthode qui tape dans la page exige
+une permission que seul le portillon fabrique, un test vérifie qu'il n'existe qu'un
+seul endroit où du texte est tapé, et au niveau `read` le navigateur n'est pas même
+démarré.
+
+**Un envoi n'est un envoi qu'une fois recompté.** Trois choses ont été mesurées sur
+une vraie négociation, en septembre 2026, et chacune a coûté quelque chose.
+
+Un second processus qui se rattache au même navigateur expire au bout de vingt
+secondes, puis de quatre-vingt-dix. Il n'y a donc pas de second processus : l'envoi
+passe par la session déjà ouverte, comme un geste humain.
+
+Un clic visé par **position** est tombé à côté du bouton, parce que la zone de
+saisie grandit avec un texte long et pousse la page vers le bas. Le message était
+parfaitement tapé et rien n'est parti. Le bouton est donc trouvé par son **nom
+accessible**, et un test interdit au dépôt les verbes qui permettraient de revenir à
+une position.
+
+D'où la suite : après le clic, la conversation est relue et les messages sont
+recomptés. `reply` réclame pour cela le compte que `thread` vient de vous donner, et
+refuse si ce compte a bougé. Ce n'est pas une politesse, c'est ce qui rend « toujours
+relire avant de réessayer » **arithmétique** : si un envoi précédent est réellement
+parti, le compte a bougé, et la reprise est refusée par une soustraction.
+
+Les issues portent chacune un nom. `not_sent`, rien n'est parti. `duplicate`, c'est
+parti deux fois, et c'est la panne coûteuse : l'interlocuteur lit de l'empressement,
+et ça ne se rattrape pas. `unconfirmed`, on ne sait pas. Tout ce qui n'est pas clair
+se résout vers « c'est peut-être parti » et jamais vers « réessaie », parce que l'une
+de ces deux erreurs se paie devant une vraie personne et l'autre coûte un coup d'œil.
+
+**Le registre ne se réécrit pas.** Chaque tentative laisse deux lignes sous un même
+identifiant : une avant que quoi que ce soit soit tapé, une après la relecture. Une
+tentative sans ligne d'issue est donc le procès-verbal honnête de « ça a cliqué et on
+n'a jamais su », ce qui est exactement ce qu'on veut trouver après un plantage. Le
+texte intégral y est, jamais tronqué : les mots exacts sont tout le levier d'une
+négociation, et un relevé raccourci de ce qu'on a dit à un inconnu n'est pas un
+relevé.
+
+**Et une boîte illisible n'est pas une boîte vide.** `threads` rend trois réponses
+distinctes : des conversations reconnues, une boîte reconnue et vide, ou une page
+que personne n'a su lire, celle-là avec les clés que la page exposait. Vu de
+l'extérieur, une boîte vide et une page illisible se ressemblent exactement et
+veulent dire le contraire ; les confondre serait la pire erreur que cet outil puisse
+commettre, parce que tous les chiffres qui suivent seraient faux sans en avoir l'air.
+Un test l'interdit nommément.
+
+**Un message que personne n'a écrit n'est pas à eux.** Mesuré aussi : une
+conversation porte des messages que le site envoie de lui-même, « votre offre a bien
+été envoyée », « votre paiement est validé », et ils arrivent marqués exactement
+comme ce que dit l'autre personne. L'outil les étiquette `site`, à part de `them` et
+de `YOU`. Sans cela, un assistant pourrait citer à un vendeur une notification de la
+plateforme comme si c'étaient ses propres mots, ce qui est précisément le fait faux
+qu'on lui demande de ne jamais énoncer.
+
+**Ce qui a été mesuré sur le vrai site, et ce qui ne l'a pas été.** Le 5 décembre
+2026, sur une session connectée : la boîte, deux conversations vérifiées message par
+message contre un journal tenu à la main (treize messages au journal, quatorze lus :
+les treize dans l'ordre et avec les bons auteurs, plus une réponse arrivée après la
+fin du journal et que personne n'avait vue), et **un envoi réel**, vers le
+propre compte de la personne qui faisait la mesure, confirmé par recomptage : six
+messages avant, sept après, un seul exemplaire. Les trois gardes qui refusent avant
+de taper ont été éprouvées sur le site, sans rien envoyer.
+
+Cette passe a contredit quatre choses que le code supposait, et chacune aurait donné
+une réponse fausse plutôt qu'une erreur. La boîte n'était pas à l'adresse supposée.
+Ses conversations n'étaient pas dans la page. Le premier champ d'une page de
+conversation est la barre de recherche du site, pas la zone de saisie : « le premier
+champ où l'on peut taper » aurait tapé un message dans une recherche d'annonces. Et
+après le premier envoi, la conversation sur le disque comptait un message de plus que
+la vraie. Chacune a maintenant son test.
+
+Ce qui **n'est pas** mesuré : le formulaire qui s'ouvre derrière le bouton
+« Contacter » d'une annonce. La page de l'annonce et le nom du bouton le sont, sans
+cliquer ; ouvrir ce formulaire sur l'annonce d'un inconnu sortait de ce que la
+personne avait accepté. `contact` va donc jusqu'au bouton avec certitude, et pour la
+suite il ne tape rien s'il ne trouve pas le champ et le bouton attendus, en disant ce
+qu'il a trouvé. `contact(dry=true)` s'arrête au bouton et ne clique sur rien.
+
+Le jour où le site change de forme, `threads(debug=true)` et `thread(debug=true)`
+écrivent sur le disque ce que la page portait et ce qu'elle a reçu : c'est
+l'instrument avec lequel tout ceci a été mesuré.
+
 ## Ce qu'il faut pour le faire tourner
 
 Mesuré, pas estimé, sur une machine à six cœurs.
@@ -518,9 +846,40 @@ pour qui se rattache à son propre navigateur : elle enlève 520 Mo d'un coup.
 
 ## Configuration
 
-Tout a une valeur par défaut qui fonctionne. On ne règle que ce dont on a besoin,
-dans `compose.yaml` pour le conteneur, en variables d'environnement pour une
-installation Windows.
+Tout a une valeur par défaut qui fonctionne. On ne règle que ce dont on a besoin.
+
+**Dans le conteneur**, dans `compose.yaml`, en variables d'environnement.
+
+**Sur un poste Windows ou Mac**, dans un fichier, parce qu'une variable
+d'environnement est la bonne façon de régler un conteneur et une mauvaise façon de
+régler une application qu'on lance au double-clic. En poser une pour une `.app`
+ouverte depuis le Finder est franchement pénible. Le fichier s'appelle
+`settings.yaml` et il est à côté du profil et des recherches, là où cette
+application range déjà ce qui lui appartient :
+
+| | Où mettre `settings.yaml` |
+|---|---|
+| Windows | `%LOCALAPPDATA%\le-bon-container\settings.yaml` |
+| macOS | `~/Library/Application Support/le-bon-container/settings.yaml` |
+| Linux | `~/.local/share/le-bon-container/settings.yaml` |
+
+Il n'existe pas au départ, et son absence ne gêne rien. Les noms sont ceux du
+tableau ci-dessous sans le préfixe, en minuscules et avec des tirets :
+
+```yaml
+lbc:
+  autonomy: read          # une boîte en lecture seule
+  talk:
+    threads-per-day: 1
+  pace:
+    call-min-ms: 3000
+```
+
+Et une variable d'environnement l'emporte toujours sur le fichier, **réglage par
+réglage** : le fichier sert à ce qu'on veut à chaque fois, la variable à la fois où
+l'on veut autre chose. Régler `autonomy` dans le fichier et lancer une fois avec
+`LBC_AUTONOMY=full` fait exactement ce qu'on espère, et les autres valeurs du
+fichier restent en place.
 
 | Variable | Défaut | Ce que c'est |
 |---|---|---|
@@ -540,6 +899,12 @@ installation Windows.
 | `LBC_PACE_PAGES_MAX` | `20` | Butée dure sur le nombre de pages par collecte. |
 | `LBC_PACE_RENDERED_PAGES_MAX` | `3` | Pages par appel sur la voie lente. |
 | `LBC_MAX_ADS` | `2000` | Butée dure sur le nombre d'annonces par recherche. |
+| `LBC_AUTONOMY` | `full` | Ce que la messagerie peut faire : `read`, `reply` ou `full`. La valeur livrée envoie. |
+| `LBC_TALK_THREADS_PER_DAY` | `3` | Conversations **ouvertes** par jour. Jamais un plafond sur les réponses. |
+| `LBC_TALK_CONFIRM_WAIT_MS` | `15000` | Combien de temps relire une conversation avant de déclarer un envoi non confirmé. |
+| `LBC_TALK_QUIET_MINUTES` | `60` | En dessous, répondre est signalé et non refusé. |
+| `LBC_TALK_SEND_BUTTON_NAMES` | `Envoyer mon message,…` | Les noms acceptés pour le bouton d'envoi. Le premier est mesuré. |
+| `LBC_TALK_COMPOSER_NAMES` | `Ecrire mon message,…` | Les noms acceptés pour la zone de saisie. Le premier est mesuré, écrit comme le site l'écrit. |
 | `SERVER_PORT` | `8788` | Le port d'écoute de MCP, en HTTP. |
 
 Et un seul argument en ligne de commande, `--stdio`, qui remplace le serveur HTTP
@@ -581,6 +946,36 @@ faire tourner le conteneur ailleurs tout en sortant de chez vous.
 C'est l'objet brut qui est stocké, pas une vue compacte. La description complète y
 est de toute façon, et recalculer la vue à la lecture évite des colonnes périmées le
 jour où la formule change.
+
+Les conversations vivent à côté, dans `/data/.talk`, et pas dans une recherche : une
+conversation survit à la recherche qui a trouvé l'annonce, et oublier une recherche ne
+doit pas l'emporter avec elle.
+
+```
+/data/.talk/
+  opened.tsv      date, heure, annonce, conversation. En ajout seul, et c'EST le compteur du jour.
+  sent.jsonl      toute tentative, confirmée ou non, texte intégral. En ajout seul.
+  convos.tsv      le registre numéro vers conversation, et c'est pourquoi les numéros ne bougent pas
+  last-inbox.json   seulement sur threads(debug=true) : ce que la page portait et ce qu'elle a reçu
+  last-thread.json  idem pour thread(debug=true)
+  <conversation>/
+    thread.json     l'annonce, l'interlocuteur, l'adresse, l'état de la dernière lecture
+    messages.jsonl  une ligne par message jamais vu, numérotée, avec qui l'a écrit. En ajout seul.
+    seen.tsv        clé de message vers numéro
+    live.txt        les messages que le site tenait à sa dernière lecture complète
+```
+
+Ce qui est affiché et compté, c'est la conversation telle que le site l'a donnée en
+entier la dernière fois, pas tout ce qui est jamais passé par ici. Le compte est ce
+contre quoi une réponse est vérifiée, donc il doit être celui du site : un message
+écrit deux fois sur le disque ne doit pas faire paraître la conversation plus longue
+qu'elle n'est. Rien n'est jeté pour autant, et un numéro n'est jamais réattribué.
+
+Le compteur du jour n'est jamais stocké comme un nombre : il est compté à la lecture
+des lignes d'un fichier qui ne fait que grandir. Un compte dérivé ne peut pas dériver,
+ne peut pas être compté deux fois par un plantage entre deux écritures, et survit à un
+redémarrage gratuitement. Exactement le raisonnement qui fait que `seen.tsv` **est** la
+numérotation au lieu d'en être un cache.
 
 **La cadence se règle dans le compose.** Ce sont les nombres qui décident si le
 site vous voit comme un visiteur ou comme une nuisance. Les valeurs par défaut
@@ -628,14 +1023,26 @@ de 204 Mo à 35 Mo.
 
 ## Feuille de route
 
-**La messagerie par MCP**, en lecture et en réponse, pour qu'un assistant puisse
-mener seul une négociation sur un objet. La ligne à tenir est la profondeur contre
-la largeur : beaucoup d'échanges dans un même fil, c'est une négociation ; beaucoup
-de fils ouverts avec des inconnus, c'est du spam. Les plafonds porteront donc sur
-les fils ouverts par jour et non sur les réponses, l'autonomie sera un niveau
-explicite et non un défaut, tout ce qui part sera journalisé, et la règle selon
-laquelle un assistant n'énonce jamais un fait faux a sa place dans la description
-de l'outil, là où elle sera vraiment lue.
+**Mesurer le premier contact jusqu'au bout.** Lire et répondre sont éprouvés sur le
+vrai site. Ouvrir une conversation depuis une annonce l'est jusqu'au bouton
+« Contacter », pas au-delà : il faut un premier message réel, écrit à quelqu'un à qui
+l'on veut vraiment écrire, pour voir le formulaire et confirmer l'envoi par
+recomptage.
+
+Une note sur un revirement, parce qu'il vaut mieux le dire que le laisser découvrir :
+cette feuille de route annonçait que l'autonomie serait « un niveau explicite et non
+un défaut ». Le niveau livré envoie. Un outil fait pour négocier et livré muet ne
+négocie pas, et la friction serait retombée sur la seule personne qui avait déjà
+décidé. Le plafond sur les conversations ouvertes s'est resserré en échange, parce que
+c'est désormais la seule barrière devant l'irréversible.
+
+**Paginer une boîte et une conversation.** L'outil lit ce que la page charge à
+l'ouverture : le site annonce des pages de cinquante messages, et une page de la liste.
+Au-delà, il le **dit** au lieu de faire semblant. Une liste qui continue rend une
+ligne `!!`, et une conversation plus longue que sa première page se lit mais refuse
+la réponse, parce qu'un compte partiel ne peut pas confirmer un envoi. Faire défiler
+comme une personne lèverait cette limite. Et **les pièces jointes et les photos**
+d'une conversation, qui ne sont pas lues du tout aujourd'hui.
 
 **Alléger l'image.** 2,2 Go, c'est le prix d'un vrai navigateur, mais une
 partie se récupère. Une variante sans visualiseur enlève 520 Mo pour qui se
@@ -658,6 +1065,14 @@ L'accès automatisé est contraire aux conditions d'utilisation du site, donc ce
 vous en faites vous regarde. Gardez-le pour vos propres recherches et vos propres
 conversations : il n'existe délibérément aucun moyen d'écrire à plusieurs personnes
 à la fois, et il n'y en aura jamais.
+
+Cette phrase était une intention tant que la messagerie n'existait pas. Maintenant
+qu'elle existe, trois choses la tiennent : une conversation par annonce et pour
+toujours, un plafond sur les conversations ouvertes et non sur les réponses, et
+aucune boucle dans le chemin d'envoi, ce qu'un test vérifie. Et une règle qu'aucun
+code ne peut tenir à votre place, écrite là où un assistant la relit à chaque tour :
+on n'énonce jamais un fait faux. Les seuls faits d'une négociation sont ce que
+l'autre vous a écrit et ce que montrent ses propres photos.
 
 ## Licence
 

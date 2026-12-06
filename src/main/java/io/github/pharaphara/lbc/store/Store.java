@@ -1,12 +1,9 @@
 package io.github.pharaphara.lbc.store;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
@@ -226,13 +223,16 @@ public class Store {
         if (!Files.isRegularFile(f)) {
             return out;
         }
-        for (String line : lines(f)) {
+        for (String line : Lines.read(f)) {
             int tab = line.indexOf('\t');
             if (tab <= 0) {
                 continue;
             }
             try {
-                out.put(line.substring(tab + 1), Integer.parseInt(line.substring(0, tab)));
+                // Ids written before the notation was understood are read as the
+                // digits they stand for, so an old search keeps its numbers.
+                out.put(Ads.plainId(line.substring(tab + 1)),
+                        Integer.parseInt(line.substring(0, tab)));
             } catch (NumberFormatException ignored) {
                 // A damaged line is not worth losing the rest of the index over.
             }
@@ -290,9 +290,9 @@ public class Store {
             seenRows.add(number + "\t" + id);
         }
 
-        append(d.resolve("ads.jsonl"), fresh);
-        append(d.resolve("skipped.jsonl"), skipped);
-        append(d.resolve("seen.tsv"), seenRows);
+        Lines.append(d.resolve("ads.jsonl"), fresh);
+        Lines.append(d.resolve("skipped.jsonl"), skipped);
+        Lines.append(d.resolve("seen.tsv"), seenRows);
         return new Added(fresh.size(), duplicates, skipped.size(), number);
     }
 
@@ -302,7 +302,7 @@ public class Store {
         if (!Files.isRegularFile(f)) {
             return out;
         }
-        for (String line : lines(f)) {
+        for (String line : Lines.read(f)) {
             AdRecord rec = parse(line);
             if (rec != null) {
                 out.add(rec);
@@ -319,7 +319,7 @@ public class Store {
             if (n == null || ad.isEmpty()) {
                 return null;
             }
-            return new AdRecord(n.intValue(), String.valueOf(row.get("id")),
+            return new AdRecord(n.intValue(), Ads.plainId(String.valueOf(row.get("id"))),
                     str(row.get("seen")), str(row.get("fresh")), ad, null);
         } catch (RuntimeException e) {
             return null;
@@ -338,7 +338,7 @@ public class Store {
             return 0;
         }
         int bad = 0;
-        for (String line : lines(f)) {
+        for (String line : Lines.read(f)) {
             if (parse(line) == null) {
                 bad++;
             }
@@ -347,7 +347,7 @@ public class Store {
     }
 
     public Optional<AdRecord> byNumber(String name, String target) {
-        String t = target == null ? "" : target.trim();
+        String t = Ads.plainId(target == null ? "" : target);
         for (AdRecord rec : load(name)) {
             if (String.valueOf(rec.number()).equals(t) || rec.id().equals(t)) {
                 return Optional.of(rec);
@@ -423,7 +423,7 @@ public class Store {
                 int ads = 0;
                 Path jsonl = d.resolve("ads.jsonl");
                 if (Files.isRegularFile(jsonl)) {
-                    ads = lines(jsonl).size();
+                    ads = Lines.read(jsonl).size();
                 }
                 double age = (System.currentTimeMillis() - Files.getLastModifiedTime(f).toMillis())
                         / 3_600_000.0;
@@ -495,45 +495,6 @@ public class Store {
     }
 
     // ------------------------------------------------------------------ plumbing
-
-    /**
-     * Read a file line by line.
-     *
-     * <p>Worth a note: a Java reader splits on newlines only, where some
-     * languages also split on U+2028 and friends. Ad descriptions do contain
-     * those, and a splitter that honours them cuts a json line in half and loses
-     * the ad in silence. Jackson escapes carriage returns inside strings, so this
-     * stays safe both ways.
-     */
-    private static List<String> lines(Path f) {
-        List<String> out = new ArrayList<>();
-        try (BufferedReader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (!line.isBlank()) {
-                    out.add(line);
-                }
-            }
-        } catch (IOException e) {
-            throw new LbcException(LbcException.Kind.DISK, "cannot read " + f + ": " + e);
-        }
-        return out;
-    }
-
-    private static void append(Path f, List<String> rows) {
-        if (rows.isEmpty()) {
-            return;
-        }
-        try (BufferedWriter w = Files.newBufferedWriter(f, StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
-            for (String row : rows) {
-                w.write(row);
-                w.newLine();
-            }
-        } catch (IOException e) {
-            throw new LbcException(LbcException.Kind.DISK, "cannot append to " + f + ": " + e);
-        }
-    }
 
     private static long size(Path d) {
         try (Stream<Path> all = Files.walk(d)) {

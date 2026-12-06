@@ -56,6 +56,7 @@ public class Leboncoin {
     private final LbcProperties props;
     private final Deque<Long> calls = new ArrayDeque<>();
     private String parkedUrl;
+    private long parkedAt = -1;
 
     public Leboncoin(Browser browser, Store store, LbcProperties props) {
         this.browser = browser;
@@ -85,7 +86,10 @@ public class Leboncoin {
 
     /** Bring the tab to the url, and settle any check before reading anything. */
     private boolean park(Page page, String url, boolean force) {
-        if (!force && url.equals(parkedUrl)) {
+        // Parked here, and nobody has moved the tab since. The second half matters
+        // since messaging arrived: it drives the same tab, and a search that believed
+        // it was still parked on its results would read a mailbox as a list of ads.
+        if (!force && url.equals(parkedUrl) && parkedAt == browser.moves()) {
             return false;
         }
         var response = page.navigate(url, new Page.NavigateOptions()
@@ -105,6 +109,7 @@ public class Leboncoin {
                     Walls.advice(props.viewer(), outcome.reason(), outcome.attempt()));
         }
         parkedUrl = url;
+        parkedAt = browser.moves();
         return true;
     }
 

@@ -45,14 +45,20 @@ public class Lbc {
     private final Leboncoin site;
     private final LbcProperties props;
     private final io.github.pharaphara.lbc.browser.Browser browser;
+    private final io.github.pharaphara.lbc.store.Threads talk;
+    private final io.github.pharaphara.lbc.site.Messages messages;
 
     public Lbc(Store store, Query query, Leboncoin site, LbcProperties props,
-               io.github.pharaphara.lbc.browser.Browser browser) {
+               io.github.pharaphara.lbc.browser.Browser browser,
+               io.github.pharaphara.lbc.store.Threads talk,
+               io.github.pharaphara.lbc.site.Messages messages) {
         this.store = store;
         this.query = query;
         this.site = site;
         this.props = props;
         this.browser = browser;
+        this.talk = talk;
+        this.messages = messages;
     }
 
     // ------------------------------------------------------------------ search
@@ -465,10 +471,621 @@ public class Lbc {
                         + " for.");
             }
         }
+        List<io.github.pharaphara.lbc.browser.Browser.Call> calls = browser.calls();
+        data.put("messagingCalls", calls);
+        data.put("cap", props.talk().threadsPerDay());
+        data.put("openedToday", talk.openedToday());
+        lines.add("messaging: " + talk.threads().size() + " conversation(s) on disk | "
+                + talk.openedToday() + " of " + props.talk().threadsPerDay()
+                + " new ones used today");
+        if (!calls.isEmpty()) {
+            // Written down from requests the page made for itself, and never called
+            // from here. This is the measurement a person reads once, with their own
+            // eyes, instead of somebody inventing an endpoint and shipping it.
+            lines.add("calls the mailbox page made for itself, observed and never made from"
+                    + " here:");
+            for (io.github.pharaphara.lbc.browser.Browser.Call c : calls) {
+                lines.add("  " + c.method() + " " + c.url() + (c.keyed() ? "  (keyed)" : ""));
+            }
+        }
+        int unresolved = talk.unresolved().size();
+        if (unresolved > 0) {
+            lines.add("!! " + unresolved + " send attempt(s) have no outcome on record. The"
+                    + " sent tool shows them, and they are worth looking at before writing"
+                    + " into those conversations again.");
+        }
         lines.add("if a tool reports a wall, " + io.github.pharaphara.lbc.site.Walls
                 .where(props.viewer()) + " and pass the check by hand once. The profile"
                 + " remembers the session, so signing in is a one time gesture too.");
         return new Result("ok", lines, data);
+    }
+
+    // ------------------------------------------------------------------ messaging
+
+    /**
+     * The conversations in the mailbox of whichever account this browser holds.
+     *
+     * <p>Three answers, and they are not interchangeable. Conversations were
+     * recognised; a mailbox was recognised and holds nothing; or nothing on that
+     * page could be recognised as a mailbox at all. The last one returns early and
+     * never reaches a table, because an unreadable page rendered as "no
+     * conversations" is a lie with a number on it, and it is the one mistake this
+     * whole feature is built to avoid.
+     */
+    public Result threads(boolean offline, int rows, boolean debug) {
+        List<String> warnings = new ArrayList<>();
+        Map<String, Object> data = new LinkedHashMap<>();
+        String state = "ok";
+        String from = null;
+
+        if (!offline) {
+            io.github.pharaphara.lbc.site.Messages.Read read = messages.inbox();
+            io.github.pharaphara.lbc.site.Shapes.Reading seen = read.reading();
+            data.put("reading", seen.state());
+            data.put("keys", seen.keys());
+            data.put("source", read.source());
+            data.put("listening", read.ears());
+            data.put("heard", described(read.heard()));
+            if (debug) {
+                warnings.add(writtenDown(read, "last-inbox.json"));
+            }
+            // Only worth saying when the page's own data is what was being read. A
+            // mailbox that arrived as an answer was not shortened by anything.
+            if (read.pruned() > 0 && !seen.usable()) {
+                warnings.add(read.pruned() + " long value(s) were shortened on the way out of"
+                        + " the page, which is a limit of this reader and not of the mailbox");
+            }
+            if ("unknown_structure".equals(seen.state())) {
+                List<String> lines = new ArrayList<>();
+                lines.add("the mailbox page was not recognised, so NOTHING BELOW is a count of"
+                        + " your conversations");
+                lines.add("looked for: " + join(seen.missing()));
+                lines.add("keys the page exposed: " + join(seen.keys()));
+                List<String> answers = described(read.heard());
+                lines.add("listening: " + read.ears());
+                lines.add("answers the page received while opening: "
+                        + (answers.isEmpty() ? "none" : String.valueOf(answers.size())));
+                answers.forEach(a -> lines.add("  " + a));
+                lines.add("!! this is not an empty mailbox. An empty mailbox and an unreadable"
+                        + " page are different answers and this is the second one.");
+                lines.add("- " + io.github.pharaphara.lbc.site.Walls.where(props.viewer())
+                        + ", open the messages yourself, and call this again with debug=true to"
+                        + " write down what the page carries.");
+                warnings.forEach(w -> lines.add("!! " + w));
+                data.put("threads", List.of());
+                return new Result("unknown_structure", lines, data);
+            }
+            if ("inbox_empty".equals(seen.state())) {
+                state = "inbox_empty";
+            }
+            for (io.github.pharaphara.lbc.site.Shapes.Convo c : seen.convos()) {
+                remember(c);
+            }
+            if (!seen.convos().isEmpty()) {
+                from = brief(read.source());
+                // A reading can be good and still not be everything: a mailbox with
+                // another page reads perfectly and is not the whole mailbox.
+                seen.missing().forEach(m -> warnings.add("not read: " + m));
+            }
+        }
+
+        // Numbering happens here, where a write is expected, and never in a listing:
+        // status lists the conversations too, and a tool somebody calls to find out
+        // why something is broken must not write to the directory in question.
+        talk.numberTheRest();
+
+        List<io.github.pharaphara.lbc.store.Threads.ThreadInfo> all = talk.threads();
+        List<String> lines = new ArrayList<>();
+        lines.add((offline ? "offline" : "read from the site") + " | " + all.size()
+                + " conversation" + (all.size() == 1 ? "" : "s")
+                + " | autonomy: " + props.autonomy()
+                + " | " + talk.openedToday() + " of " + props.talk().threadsPerDay()
+                + " new conversations used today");
+        if (from != null) {
+            // Said every time, because which of the two places a mailbox was read from
+            // is the first question when a reading looks wrong.
+            lines.add("recognised in " + from);
+        }
+        if ("inbox_empty".equals(state)) {
+            lines.add("the mailbox was recognised and it holds nothing: no conversation at all.");
+        }
+        if (!all.isEmpty()) {
+            lines.add("---");
+            lines.addAll(View.threads(all));
+            lines.add("numbers do not move: thread(number=2) means the same conversation later.");
+        }
+        int unresolved = talk.unresolved().size();
+        if (unresolved > 0) {
+            warnings.add(unresolved + " send attempt(s) have no outcome written beside them:"
+                    + " something clicked and never found out. The sent tool shows them.");
+        }
+        warnings.forEach(w -> lines.add("!! " + w));
+        data.put("threads", all);
+        data.put("openedToday", talk.openedToday());
+        data.put("cap", props.talk().threadsPerDay());
+        data.put("autonomy", props.autonomy());
+        return new Result(state, lines, data);
+    }
+
+    /** One conversation, every message, each one labelled who wrote it. */
+    public Result thread(String number, boolean offline, int offset, int rows,
+                         boolean debug) {
+        String slug = whichThread(number);
+        Map<String, Object> meta = talk.meta(slug);
+        List<String> warnings = new ArrayList<>();
+        String state = "ok";
+
+        if (!offline) {
+            String url = str(meta.get("url"));
+            if (url == null || url.isBlank()) {
+                throw new LbcException(LbcException.Kind.NOT_FOUND,
+                        "conversation \"" + slug + "\" has no address stored",
+                        "call the threads tool first, which is what learns where it lives");
+            }
+            io.github.pharaphara.lbc.site.Messages.Read read =
+                    messages.thread(url, str(meta.get("id")));
+            io.github.pharaphara.lbc.site.Shapes.Reading seen = read.reading();
+            state = seen.state();
+            if (debug) {
+                warnings.add(writtenDown(read, "last-thread.json"));
+            }
+            meta.put("state", seen.state());
+            if (!seen.convos().isEmpty()) {
+                io.github.pharaphara.lbc.site.Shapes.Convo c = seen.convos().get(0);
+                // What the conversation itself says about who and what, kept when the
+                // listing had not said it.
+                meta.putIfAbsent("who", c.who());
+                meta.putIfAbsent("adId", c.adId());
+                meta.putIfAbsent("about", c.about());
+                meta.values().removeIf(java.util.Objects::isNull);
+                // Stored only when every message says who wrote it. A message kept
+                // under "unknown" would keep that label for good, since a number is
+                // given once, and a later reading that does know could not correct it.
+                if (c.messages().stream().noneMatch(m -> "unknown".equals(m.side()))) {
+                    talk.add(slug, c.messages());
+                }
+                // And when the site gave the whole conversation, that reading is what
+                // the conversation IS from now on: what is shown and counted is what
+                // it held, not everything that ever passed through here.
+                if (seen.countable()) {
+                    talk.live(slug, c.messages());
+                }
+            }
+            talk.writeMeta(slug, meta);
+            if ("unknown_structure".equals(seen.state())) {
+                warnings.add("this conversation was not recognised (" + join(seen.missing())
+                        + "), so what follows is only what was already on disk. Keys the page"
+                        + " exposed: " + join(seen.keys()) + ". Listening: " + read.ears());
+            }
+            if ("partial_structure".equals(seen.state())) {
+                warnings.add("this conversation cannot be counted reliably (missing: "
+                        + join(seen.missing()) + "), so a reply is refused: confirming a send"
+                        + " means counting our own messages before and after, and that cannot"
+                        + " be done here.");
+            }
+        }
+        talk.setCurrent(slug);
+
+        List<io.github.pharaphara.lbc.store.Threads.Message> msgs = talk.load(slug);
+        List<String> lines = new ArrayList<>(View.thread(str(meta.get("who")),
+                str(meta.get("adId")), msgs, offset, rows <= 0 ? DEFAULT_ROWS : rows));
+
+        io.github.pharaphara.lbc.store.Threads.Message last =
+                msgs.isEmpty() ? null : msgs.get(msgs.size() - 1);
+        if (about(meta) != null) {
+            lines.add(1, "about: " + about(meta));
+        }
+        if (last != null && "site".equals(last.side())) {
+            lines.add("the last message is an automatic one from the site, not something the"
+                    + " other person wrote.");
+        } else if (last != null && !last.mine()) {
+            // When THEY wrote, by the site's own stamp. The first live reading said
+            // "a minute ago" about a message eleven weeks old, because it was counting
+            // from the moment this tool first saw the message. Our own stamp is only
+            // the fallback, for a date the site wrote in a way nobody has measured.
+            Double mins = minutesSinceSite(last.at());
+            if (mins == null) {
+                mins = minutesSince(last.seen());
+            }
+            if (mins != null) {
+                lines.add("they wrote last, about " + View.hours(mins / 60.0) + " ago.");
+                if (mins < props.talk().quietMinutes()) {
+                    warnings.add("they wrote less than " + props.talk().quietMinutes()
+                            + " minutes ago. Answering in the same turn reads as eager, which"
+                            + " was measured rather than assumed: a counterpart who had had"
+                            + " five messages in five days answered a price offer by saying how"
+                            + " interested we evidently were. Patience is what moved the price."
+                            + " Your call.");
+                }
+            }
+        } else if (last != null) {
+            lines.add("you wrote last, so a reply is refused unless you pass force=true.");
+        }
+        warnings.forEach(w -> lines.add("!! " + w));
+        int itsNumber = talk.numberFor(slug);
+        lines.add("- to answer: reply(number=" + itsNumber + ", seen=" + msgs.size()
+                + ", text=…). The count is how a send refuses to write into a conversation"
+                + " nobody has read.");
+        lines.add("- " + View.ONLY_WHAT_THEY_WROTE);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("thread", slug);
+        data.put("number", itsNumber);
+        data.put("who", meta.get("who"));
+        data.put("adId", meta.get("adId"));
+        data.put("messages", msgs.size());
+        data.put("seen", msgs.size());
+        data.put("network", !offline);
+        data.put("rows", msgs);
+        return new Result(state, lines, data);
+    }
+
+    /**
+     * Answer in a conversation that already exists.
+     *
+     * <p>Not capped, on purpose: depth is what this is for. The gate and the token
+     * are both checked before the browser is touched, so a refusal costs nothing
+     * and changes nothing.
+     */
+    public Result reply(String number, String text, Integer seen, boolean force, boolean dry) {
+        io.github.pharaphara.lbc.site.Messages.Permit permit =
+                io.github.pharaphara.lbc.site.Messages.permit(props.autonomy(), "reply");
+        String slug = whichThread(number);
+        Map<String, Object> meta = talk.meta(slug);
+        String url = str(meta.get("url"));
+        if (url == null || url.isBlank()) {
+            throw new LbcException(LbcException.Kind.NOT_FOUND,
+                    "conversation \"" + slug + "\" has no address stored",
+                    "call the threads tool first");
+        }
+        List<io.github.pharaphara.lbc.store.Threads.Message> known = talk.load(slug);
+        io.github.pharaphara.lbc.store.Threads.Message last =
+                known.isEmpty() ? null : known.get(known.size() - 1);
+        if (last != null && last.mine() && !force) {
+            return new Result("already_yours", List.of(
+                    "the last message in this conversation is already yours, so nothing was"
+                            + " sent.",
+                    "Two in a row reads as eagerness, and that is measured: frequency is how a"
+                            + " counterpart judges interest, and one of them said so in"
+                            + " writing.",
+                    "- pass force=true if you really mean it."),
+                    Map.of("thread", slug, "messages", known.size()));
+        }
+        return deliver(permit, slug, str(meta.get("adId")), "reply", text, dry,
+                () -> messages.send(permit, url, str(meta.get("id")), text,
+                        seen == null ? -1 : seen, dry));
+    }
+
+    /**
+     * Open one new conversation about one ad.
+     *
+     * <p>The capped one, and the cap is here rather than on replies because that is
+     * the actual line: many exchanges in one conversation is a negotiation, many
+     * conversations with strangers is spam. Both refusals happen before the browser
+     * is touched.
+     */
+    public Result contact(String ad, String text, String searchName, boolean dry) {
+        io.github.pharaphara.lbc.site.Messages.Permit permit =
+                io.github.pharaphara.lbc.site.Messages.permit(props.autonomy(), "contact");
+        String adId = whichAd(ad, searchName);
+        if (talk.everOpened(adId)) {
+            throw new LbcException(LbcException.Kind.CAP,
+                    "a conversation about ad " + adId + " was already opened from here",
+                    "which makes a second message a reply and not a new conversation: find it"
+                            + " with the threads tool and use reply.");
+        }
+        int used = talk.openedToday();
+        if (used >= props.talk().threadsPerDay()) {
+            throw new LbcException(LbcException.Kind.CAP,
+                    used + " conversation(s) already opened today, which is the cap",
+                    "this cap is on conversations OPENED and never on replies: many messages in"
+                            + " one conversation is a negotiation, many conversations with"
+                            + " strangers is spam. Carry on in the conversations that exist."
+                            + " lbc.talk.threads-per-day in the compose file, if three is"
+                            + " genuinely not enough for what you are doing.");
+        }
+        String slug = Store.slugify("ad " + adId, adId);
+        Result out = deliver(permit, slug, adId, "contact", text, dry,
+                () -> messages.contact(permit, adId, text, dry));
+        // Counted as a conversation opened as soon as the send button was clicked,
+        // whatever the re-read said afterwards. A message that may have reached a
+        // stranger counts as one that did: counting only the confirmed ones would
+        // hand back a free attempt every time a confirmation was missed, and that is
+        // the one direction this must not lean.
+        //
+        // And not counted when nothing was clicked. A dry run, a page with no contact
+        // button, a box that could not be found: nothing left, nobody was written to,
+        // and writing that down as a conversation would both spend one of the day's
+        // three and mark the ad as contacted for good, when it never was. Found on the
+        // first dry run against the live site, which left a conversation on disk with
+        // nobody in it.
+        if (List.of("ok", "not_sent", "unconfirmed", "duplicate").contains(out.state())) {
+            talk.noteOpened(adId, slug);
+            Map<String, Object> seed = new LinkedHashMap<>();
+            seed.put("adId", adId);
+            seed.put("opened", Store.now());
+            talk.create(slug, seed);
+            talk.numberFor(slug);
+        }
+        return out;
+    }
+
+    /** Everything this container ever tried to send. */
+    public Result sent(int rows, String number) {
+        String only = number == null || number.isBlank() ? null : whichThread(number);
+        List<io.github.pharaphara.lbc.store.Threads.Ledger> all = talk.sent(0);
+        List<io.github.pharaphara.lbc.store.Threads.Ledger> kept = new ArrayList<>();
+        for (io.github.pharaphara.lbc.store.Threads.Ledger l : all) {
+            if (only == null || only.equals(l.thread())) {
+                kept.add(l);
+            }
+        }
+        int from = rows <= 0 || rows >= kept.size() ? 0 : kept.size() - rows;
+        List<io.github.pharaphara.lbc.store.Threads.Ledger> window =
+                kept.subList(from, kept.size());
+
+        List<String> lines = new ArrayList<>();
+        lines.add(kept.size() + " attempt line(s) on record"
+                + (only == null ? "" : " for \"" + only + "\"")
+                + " | append only, failures included");
+        for (io.github.pharaphara.lbc.store.Threads.Ledger l : window) {
+            lines.add("---");
+            lines.add(l.at() + "  " + l.kind() + "  " + l.half() + "  " + l.state()
+                    + "  " + l.before() + " to " + l.after()
+                    + (l.confirmed() ? "  CONFIRMED" : "")
+                    + "  " + (l.thread() == null ? "" : l.thread()));
+            if (l.text() != null && !l.text().isBlank()) {
+                lines.add("    " + io.github.pharaphara.lbc.render.Text.clip(l.text(), 400));
+            }
+        }
+        List<io.github.pharaphara.lbc.store.Threads.Ledger> open = talk.unresolved();
+        if (!open.isEmpty()) {
+            lines.add("!! " + open.size() + " attempt(s) have no outcome line: something"
+                    + " clicked and never found out whether it landed. Look at those"
+                    + " conversations before sending anything into them.");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sent", window);
+        data.put("unresolved", open);
+        return new Result("ok", lines, data);
+    }
+
+    // ------------------------------------------------------------------ messaging plumbing
+
+    /**
+     * Write the attempt down, make the gesture, write what became of it.
+     *
+     * <p>The attempt line goes first, before anything is typed, so an attempt that
+     * dies halfway leaves a line with no outcome beside it. That is the honest
+     * minute of "we clicked and never found out", and it is exactly what a record
+     * rewritten in place would have erased.
+     */
+    private Result deliver(io.github.pharaphara.lbc.site.Messages.Permit permit, String slug,
+                           String adId, String kind, String text, boolean dry,
+                           java.util.function.Supplier<io.github.pharaphara.lbc.site.Messages.Sent> gesture) {
+        String attempt = Long.toHexString(System.nanoTime());
+        if (!dry) {
+            talk.journal(new io.github.pharaphara.lbc.store.Threads.Ledger(Store.now(), attempt,
+                    "attempt", slug, adId, kind, talk.load(slug).size(), 0, false, "typing", text));
+        }
+        io.github.pharaphara.lbc.site.Messages.Sent out;
+        try {
+            out = gesture.get();
+        } catch (LbcException e) {
+            if (!dry) {
+                talk.journal(new io.github.pharaphara.lbc.store.Threads.Ledger(Store.now(),
+                        attempt, "outcome", slug, adId, kind, 0, 0, false, e.state(), text));
+            }
+            throw e;
+        }
+        if (!dry) {
+            talk.journal(new io.github.pharaphara.lbc.store.Threads.Ledger(Store.now(), attempt,
+                    "outcome", slug, adId, kind, out.before(), out.after(), out.ok(),
+                    out.state(), text));
+        }
+        if (!out.now().isEmpty()) {
+            // What the site returned after the click, and nothing of our own. The
+            // first live send stored a copy of its own message here, expecting the
+            // site's copy to replace it. It did not, the two had different
+            // identities, and the conversation on disk was one message longer than
+            // the real one: the next reply would have been refused for a conversation
+            // that had "moved" when nothing had.
+            talk.add(slug, out.now());
+            talk.live(slug, out.now());
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add(kind + " | " + out.state() + " | " + out.before() + " to " + out.after()
+                + " messages | " + out.tookMs() + " ms");
+        if (out.note() != null) {
+            lines.add(out.note());
+        }
+        if (!out.ok() && !"dry".equals(out.state())) {
+            lines.add("!! nothing here retries by itself and neither should you, blind. Read"
+                    + " the conversation again first: the message count is what knows.");
+        }
+        if ("duplicate".equals(out.state()) || "unconfirmed".equals(out.state())) {
+            lines.add("!! do NOT send this again. "
+                    + io.github.pharaphara.lbc.site.Walls.where(props.viewer())
+                    + " and look at the conversation with your own eyes.");
+        }
+        if (!dry) {
+            lines.add("- the full text is on record either way: the sent tool shows it.");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("thread", slug);
+        data.put("attempt", attempt);
+        data.put("state", out.state());
+        data.put("before", out.before());
+        data.put("after", out.after());
+        data.put("confirmed", out.ok());
+        data.put("names", out.names());
+        return new Result(out.state(), lines, data);
+    }
+
+    /**
+     * What the page was sent, in a line each: where from, and the keys it carried.
+     *
+     * <p>Keys and never values. This is printed when a mailbox could not be read,
+     * to show its shape to whoever has to teach the reader about it, and the shape
+     * is in the names. The contents are somebody's conversations.
+     */
+    private static List<String> described(List<io.github.pharaphara.lbc.browser.Browser.Heard> heard) {
+        List<String> out = new ArrayList<>();
+        for (io.github.pharaphara.lbc.browser.Browser.Heard h : heard) {
+            if (out.size() >= 15) {
+                out.add("and " + (heard.size() - 15) + " more");
+                break;
+            }
+            Object j = h.json();
+            String shape = j instanceof Map<?, ?> m
+                    ? "{" + String.join(", ", m.keySet().stream().map(String::valueOf)
+                            .limit(12).toList()) + "}"
+                    : j instanceof List<?> l ? "a list of " + l.size() : "a bare value";
+            out.add(brief(h.url()) + "  " + shape);
+        }
+        return out;
+    }
+
+    /**
+     * A source, without the ids in it.
+     *
+     * <p>An address the page called carries the account's id and the conversation's.
+     * What matters to a reader is which kind of answer it was, and a line an
+     * assistant may well quote somewhere is no place for either.
+     */
+    private static String brief(String source) {
+        return source == null ? null : source.replaceAll(
+                "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<id>");
+    }
+
+    /** Remember a conversation, and deliberately not its messages. */
+    private void remember(io.github.pharaphara.lbc.site.Shapes.Convo c) {
+        String name = c.who() != null && !c.who().isBlank() ? c.who()
+                : c.adId() != null ? "ad " + c.adId() : "conversation";
+        String seedUrl = c.url() != null && !c.url().isBlank() ? absolute(c.url())
+                : c.id() != null ? io.github.pharaphara.lbc.site.Messages.conversationUrl(c.id())
+                : null;
+        // Found by the site's own id before anything else. A folder is named after
+        // who the conversation is with, and a name can arrive later than the
+        // conversation did, or change: naming it afresh each time would turn one
+        // conversation into two, each with half the messages.
+        String slug = c.id() == null ? null : talk.byId(c.id()).orElse(null);
+        if (slug == null) {
+            // Or the one opened from here, from the ad's page, before the site had
+            // given it an id.
+            slug = talk.openedAbout(c.adId()).orElse(null);
+        }
+        if (slug == null) {
+            slug = Store.slugify(name, c.id() != null ? c.id() : seedUrl);
+        }
+        Map<String, Object> seed = new LinkedHashMap<>();
+        seed.put("id", c.id());
+        seed.put("who", c.who());
+        seed.put("adId", c.adId());
+        seed.put("about", c.about());
+        seed.put("url", seedUrl);
+        seed.put("lastAt", c.lastAt());
+        // A listing gives the start of the last message and nothing else, which is
+        // kept as a preview and never stored as a message: it would take number 1 and
+        // leave every earlier message to be numbered after it, so the conversation
+        // would read back newest first for ever. The numbering is chronological
+        // because only a full read of a conversation writes messages.
+        seed.put("preview", c.preview());
+        talk.create(slug, seed);
+        talk.numberFor(slug);
+    }
+
+    private static String absolute(String url) {
+        return url.startsWith("http") ? url : "https://www.leboncoin.fr"
+                + (url.startsWith("/") ? url : "/" + url);
+    }
+
+    private String whichThread(String number) {
+        return talk.find(number).orElseThrow(() -> new LbcException(
+                LbcException.Kind.NOT_FOUND,
+                "\"" + number + "\" is not a conversation on disk",
+                "the threads tool lists the numbers that exist"));
+    }
+
+    /** An ad number from a search, or the site's own id. */
+    private String whichAd(String ad, String searchName) {
+        String t = ad == null ? "" : ad.trim();
+        if (t.isEmpty()) {
+            throw new LbcException(LbcException.Kind.NOT_FOUND, "no ad was named");
+        }
+        // A long number is the site's own id. A short one is a row in a search, and
+        // telling them apart by length is how every other tool here already does it.
+        if (t.matches("\\d{5,}")) {
+            return t;
+        }
+        String slug = store.resolve(searchName);
+        return store.byNumber(slug, t).map(AdRecord::id).orElseThrow(() -> new LbcException(
+                LbcException.Kind.NOT_FOUND,
+                "\"" + t + "\" is not in search \"" + slug + "\"",
+                "the results tool lists the numbers that exist, or pass the site's own ad id"));
+    }
+
+    /**
+     * Write down what a page carried and what it was sent, for somebody to read.
+     *
+     * <p>The instrument the shapes in this tool were measured with. It writes real
+     * conversations to the data directory, which is the user's own and nowhere else,
+     * and it only happens when asked for.
+     */
+    private String writtenDown(io.github.pharaphara.lbc.site.Messages.Read read, String file) {
+        Map<String, Object> dump = new LinkedHashMap<>();
+        dump.put("props", read.props());
+        List<Map<String, Object>> answers = new ArrayList<>();
+        for (io.github.pharaphara.lbc.browser.Browser.Heard h : read.heard()) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("url", h.url());
+            one.put("json", h.json());
+            answers.add(one);
+        }
+        dump.put("heard", answers);
+        java.nio.file.Path f = talk.note(file, Json.pretty(dump));
+        return "the page's own data, pruned, and the " + answers.size()
+                + " answer(s) it received were written to " + f
+                + " so somebody can read what the site actually sends";
+    }
+
+    private static String about(Map<String, Object> meta) {
+        String a = str(meta.get("about"));
+        return a == null || a.isBlank() ? null : a;
+    }
+
+    /** Minutes since a stamp the site wrote, or null when it is not one we can read. */
+    private static Double minutesSinceSite(String stamp) {
+        if (stamp == null || stamp.isBlank()) {
+            return null;
+        }
+        for (String pattern : List.of("yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd'T'HH:mm:ssXXX",
+                "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")) {
+            try {
+                java.time.OffsetDateTime then = java.time.OffsetDateTime.parse(stamp.trim(),
+                        java.time.format.DateTimeFormatter.ofPattern(pattern));
+                return java.time.Duration.between(then, java.time.OffsetDateTime.now())
+                        .toSeconds() / 60.0;
+            } catch (RuntimeException ignored) {
+                // Not this format. The next one, or null.
+            }
+        }
+        return null;
+    }
+
+    /** Minutes since one of our own stamps, or null when it cannot be read. */
+    private static Double minutesSince(String stamp) {
+        if (stamp == null || stamp.isBlank()) {
+            return null;
+        }
+        try {
+            java.time.LocalDateTime then = java.time.LocalDateTime.parse(stamp.trim(),
+                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            return java.time.Duration.between(then, java.time.LocalDateTime.now())
+                    .toSeconds() / 60.0;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------ plumbing

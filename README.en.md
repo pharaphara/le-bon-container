@@ -15,15 +15,52 @@ browser, over [MCP](https://modelcontextprotocol.io).
 
 ![build](https://github.com/pharaphara/le-bon-container/actions/workflows/build.yml/badge.svg)
 
-An application to install on your machine, or a container if you prefer. Nine
-tools, and results an assistant can actually work with: market markers first, a
-compact table next, the full detail on disk, and ad numbers that never move.
+You talk to your assistant in plain words, and it uses leboncoin the way you would,
+in a real browser and with your own session. It can **take the measure of a market**,
+**dig into an ad**, **read your messages** and **answer in a conversation**, well
+enough to carry a negotiation on one item.
+
+An application to install on your machine, or a container if you prefer. Fourteen
+tools, and answers written to be read by an assistant: the markers first, a compact
+table next, the full detail on disk, and numbers that never move.
+
+**Using it**
+[What you can do with it](#what-you-can-do-with-it) ·
+[Three ways to run it](#three-ways-to-run-it) ·
+[The tools](#the-tools)
+
+**Installing it**
+[Installing it](#installing-it) ·
+[Connecting a client](#connecting-a-client) ·
+[Configuration](#configuration)
+
+**Understanding it**
+[How it works](#how-it-works) ·
+[Messaging, and what it refuses to do](#messaging-and-what-it-refuses-to-do) ·
+[No disguise](#no-disguise-ever) ·
+[Roadmap](#roadmap)
+
+## What you can do with it
+
+Six uses, from the most common to the most committing. For each: what you say, what
+the assistant calls, and what comes back. The examples are in the format of the real
+answers, sometimes shortened, with invented contents.
+
+Categories and filter values take the site's own words ("Voitures", "électrique",
+"particulier"). The tools answer in English, like the code. Only the documentation
+comes in two languages.
+
+### 1. Taking the measure of a market
+
+> "What does a second hand electric mountain bike go for around Rodez, under
+> 1,500 euros?"
+
+The assistant calls `search`, which brings back a hundred ads for one page render and
+one call, then `stats` if it wants a median price per brand or per year.
 
 ```
-search "vtt electrique", place 12, price max 1500
-
 search "vtt-electrique-8778" | 47 announced | 46 collected | 1 calls
-prices: median 915 EUR, middle half 500 EUR to 1 250 EUR, range 30 EUR to 1 500 EUR
+prices: median 915 €, middle half 500 € to 1 250 €, range 30 € to 1 500 €
 market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 ---
   n      price  place              age   by   title
@@ -34,6 +71,143 @@ market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 !! condition the site applied: global_BDC
 - more: results(offset=25) for the remaining 21
 ```
+
+What matters is above the table: the median, the middle half of the prices, the
+median age of the ads, and how many were bumped back to the top, which says an asking
+price is not working. Lines starting with `!!` say what the site did with your
+request without telling you.
+
+### 2. Sorting and digging, without asking the site again
+
+> "Show me only private sellers under 1,000, cheapest first. And give me the detail
+> of number 7."
+
+`results` filters and sorts what is already on disk, as many times as you like. `ad`
+returns everything the site knows about one ad: the whole description, the
+attributes, the seller, the photo count. **Neither touches the network**, because the
+list of results already carries all of it. And 7 stays 7: a number is given the first
+time an ad is seen and never changes, even after a sort.
+
+### 3. Checking an ad is still what it was
+
+> "Is number 7 still for sale, and at the same price?"
+
+`ad(number=7, refresh=true)` goes back to the ad's page and says what changed since
+it was collected:
+
+```
+!! changed since it was collected: price: 1 050 € becomes 950 €
+```
+
+That is the only thing a visit adds: whether the price moved, or whether it sold.
+
+### 4. Reading your messages
+
+> "Has anybody answered me?"
+
+`threads` lists the conversations of the account signed into the browser:
+
+```
+read from the site | 2 conversations | autonomy: full | 0 of 3 new conversations used today
+---
+  n  with                 read    last  by     about
+  1  Camille                 -     3 h  ?      Table en chêne avec rallonges
+  2  Dominique               4    12 j  YOU    Lampe de bureau
+```
+
+Then `thread(number=1)` opens one, every message labelled with who wrote it:
+
+```
+with Camille | ad 1000000001 | 4 messages
+about: Table en chêne avec rallonges
+[1] YOU   2026-03-02T15:20:09+0000
+    Bonjour, votre table est-elle toujours disponible ?
+[2] them  2026-03-02T15:21:27+0000
+    Bonjour, oui toujours disponible. On l'a depuis six ans.
+[3] YOU   2026-03-10T15:59:47+0000
+    Merci. Mon offre à 300 € reste valable si vous ne trouvez pas preneur.
+[4] them  2026-03-10T18:25:24+0000
+    D'accord, bonne soirée
+they wrote last, about 3 h ago.
+- to answer: reply(number=1, seen=4, text=…)
+- facts here are only what they wrote to you and what their own photos show.
+```
+
+Three labels, and the third matters: `YOU`, `them`, and `site` for the messages the
+platform sends by itself ("your offer was sent"). Those are nobody's words, and the
+assistant must not quote them as if they were.
+
+### 5. Answering, and carrying a negotiation
+
+> "Tell her I can come by on Saturday morning if that suits her."
+
+`reply` sends **one** message in a conversation that exists:
+
+```
+reply | ok | 4 to 5 messages | 27772 ms
+sent, one copy only. The conversation now has 5 messages.
+```
+
+The message is typed into the page, the button is clicked by its name, then the
+conversation is read again and the messages are counted: it is that count which says
+"sent", not the click. The tool refuses by itself in three cases, before typing
+anything: when the last message is already yours (two in a row reads as eagerness),
+when the conversation has moved since you read it, or when that exact text has just
+gone out. `sent` shows everything that ever left, in full, failures included.
+
+One rule no code can keep on the assistant's behalf, written where it re-reads it at
+every turn: **never state a fact that is not true.** No invented competitor, no
+invented deadline. The only facts in a negotiation are what the other person wrote
+and what their own photos show.
+
+### 6. Writing to a seller for the first time
+
+> "Ask the seller of ad 3 whether it is still available."
+
+`contact` opens **one** conversation about an ad. It is the only capped tool: three
+new conversations a day, never twice about the same ad, because many messages in one
+thread is a negotiation and many threads opened with strangers is spam.
+
+It is also the least proven, and you should know it: reading and replying were
+measured end to end on the live site, while a first contact is measured as far as the
+"Contacter" button and no further. Start with `contact(dry=true)`, which goes as far
+as the button and clicks nothing. The detail is in [what was measured and what was
+not](#messaging-and-what-it-refuses-to-do).
+
+### And when something is off
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `state: wall` | The site wants proof there is a human. | Open the browser, pass the check by hand, run it again. Do not insist. |
+| A search comes back too wide | The site ignored a filter without saying so. | `filters` compares the address asked for with what the site kept of it. |
+| `unknown_structure` | A page was not recognised. **This is not an empty mailbox.** | Run it again with `debug=true`, which writes down what the page carried. |
+| `not_sent` | The click happened and nothing left. | Read the conversation again, then retry. |
+| `unconfirmed` | The message may have gone out. | Look at the conversation with your own eyes. **Do not send it again.** |
+| "access temporarily restricted" | The site has put the address on the naughty step. | Stop and wait. Clicking changes nothing. |
+
+`status` says how everything is wired, and `status(browser=true)` asks the browser
+what it announces about itself.
+
+## Three ways to run it
+
+The same tool, three installs, depending on where you want the browser to live.
+
+| | On your own computer | In a container, at home | With your own browser |
+|---|---|---|---|
+| Who it is for | You alone, on your machine. | A server, a NAS, several clients. | Anyone who already has a signed-in Chromium somewhere. |
+| What gets installed | An `.msi` or a `.dmg`, about 100 MB. | `docker compose up -d`, a 2.2 GB image. | Either, plus `LBC_CDP_URL`. |
+| The browser | The Chrome or Edge already on the machine. | A Chromium inside the container. | Yours, with its session. |
+| Where to pass the check | In the window that opens. | At <http://localhost:7900>. | In your browser. |
+| How the assistant talks to it | It starts it itself (`--stdio`). | Over HTTP, on port 8788. | Depends on the install chosen. |
+| Stays running | For the length of the conversation. | All the time, session kept warm. | Depends on the install chosen. |
+| Where a setting goes | `settings.yaml` | `compose.yaml` | Either. |
+
+If in doubt: on your computer if you use it now and then, in a container if several
+assistants must share one session or if you want it running with your machine off.
+
+In all three, **one thing is yours to do, once**: open the browser, pass the anti
+robot check if one appears, and sign in to your account if you want messaging. The
+profile remembers it afterwards.
 
 ## Installing it
 
@@ -72,7 +246,7 @@ they do not recognise.
 
 **3. Tell your assistant where to find it.**
 
-This tool does not drive itself: it hands nine tools to an assistant that speaks
+This tool does not drive itself: it hands fourteen tools to an assistant that speaks
 [MCP](https://modelcontextprotocol.io), the Claude desktop app for instance. In
 your assistant's MCP servers configuration, add this.
 
@@ -322,17 +496,45 @@ second.
 
 ## The tools
 
-| Tool | What it does |
-|---|---|
-| `search` | Collect a search. One page render, then paging by data calls. Returns markers, then a table. |
-| `results` | Re-read what was collected: filter and sort, offline, as often as you like. |
-| `ad` | Everything about one ad, with no network. `refresh=true` checks the site again. |
-| `stats` | The market in numbers, optionally grouped by brand, year, city or seller. |
-| `filters` | What the site kept of a search url, and what it quietly threw away. |
-| `categories` | List the 45 measured categories, or probe any id on the spot. |
-| `searches` | What is on disk, and which search the other tools default to. |
-| `forget` | Delete a search and its ads. |
-| `status` | How the container is wired, and where to click if a wall appears. |
+Fourteen, grouped by what they are for. The right hand column says what a call costs
+the site, because that is what decides whether it can be repeated without a thought.
+
+**Searching and comparing**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `search` | Collects a search. Returns the market markers, then a table. | One page render, then one call per hundred ads. |
+| `results` | Re-reads what was collected: filter, sort, page. | Nothing. |
+| `ad` | Everything about one ad. `refresh=true` goes back to see whether the price moved. | Nothing, or one render with `refresh`. |
+| `stats` | The market in numbers, optionally by brand, year, city or seller. | Nothing. |
+| `filters` | What the site kept of a search address, and what it quietly threw away. | One render. |
+| `categories` | The 45 measured categories, or a probe of one id. | Nothing, or one render per probe. |
+
+**Reading your messages**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `threads` | The conversations in the mailbox: with whom, about which ad, since when. | One render, or nothing with `offline`. |
+| `thread` | One conversation, every message, each labelled with who wrote it. | One render, or nothing with `offline`. |
+
+**Writing**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `reply` | **One** message in a conversation that exists. One click, no retry. | One render, the send, one re-read. |
+| `contact` | Opens **one** conversation about an ad. The only capped tool. | One render, the send, one re-read. |
+| `sent` | Everything that ever left here, in full, failures included. | Nothing. |
+
+**Housekeeping**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `searches` | The searches on disk, and the one the other tools default to. | Nothing. |
+| `forget` | Deletes a search and its ads. Conversations are never touched. | Nothing. |
+| `status` | How everything is wired, and where to click if a wall appears. | Nothing. |
+
+`reply` and `contact` take `dry=true`: every check is run, the box and the button are
+found and named, and nothing is sent.
 
 ## How it works
 
@@ -365,10 +567,23 @@ ads at a time, and pages by url instead. It is slower, one render per page, and 
 answer says so in as many words rather than pretending otherwise. Pass the check
 once and the fast path opens by itself.
 
+**And messaging asks for nothing the page did not ask for.** Measured: the mailbox
+page carries no conversation at all. It is drawn by the browser, which fetches the
+list once the page is open, then the messages of the conversation on screen. So LBC
+opens the page the way a person does, and reads **the answers the page received for
+itself**. It makes no request of its own and keeps no address to call: which of those
+answers is the mailbox is decided by its **shape**, never by where it came from, so
+the day the site moves its calls nothing here notices. A results blob runs close to a
+megabyte, so ads are recognised inside the page; a mailbox is tens of conversations,
+so the recognising happens in Java, where a frozen sample can pin it. That single move
+is what makes "we do not guess" and "all of it is testable offline" the same sentence.
+
 And one thing that is not about the site at all: **numbers never move.** An ad
 keeps the number it was given the first time it was seen. `ad(number=7)` means the
-same ad ten messages later, after two more pages and a sort by price. That single
-property is what makes a long conversation with a marketplace bearable.
+same ad ten messages later, after two more pages and a sort by price. So do a
+conversation and a message, and there for one more reason: a mailbox is listed newest
+first, so a position means something different every time somebody writes to you. That
+single property is what makes a long conversation with a marketplace bearable.
 
 ## Categories are measured, not copied
 
@@ -447,6 +662,108 @@ This is the failure the project is built against. A table that dropped a third o
 its rows without saying so reads exactly like a thin market, and an assistant has
 no way to tell the difference.
 
+## Messaging, and what it refuses to do
+
+An assistant can read its conversations and answer in them, well enough to carry a
+negotiation on one item by itself. This is the part of the project that writes to
+real people, so it is the only part built out of failures rather than out of an
+idea.
+
+**Depth, not breadth.** Many exchanges in one conversation is a negotiation. Many
+conversations opened with strangers is spam, and no setting in this container will
+make it anything else. So the cap sits on conversations **opened** and never on
+replies: three a day, and never twice about the same ad. A second message about an ad
+you already wrote about is a reply. The counter is a file that only grows, so
+restarting does not hand back a free attempt, and it counts **attempts** rather than
+confirmations: a message that may have reached somebody counts as one that did.
+
+**Three levels, and the one that ships sends.**
+
+| level | `threads` `thread` `sent` | `reply` | `contact` |
+|---|---|---|---|
+| `read` | yes | no | no |
+| `reply` | yes | yes | no |
+| `full` (**shipped**) | yes | yes | yes, within the cap |
+
+That is a choice and not an oversight: a tool built to negotiate and shipped mute
+does not negotiate. `read` is there for anyone who wants the opposite. No level buys,
+pays or touches a purchase button, because no code in here does. And the level is not
+an `if` somebody can forget: the method that types into a page requires a permit that
+only the gate makes, a test checks that there is exactly one place where text is
+typed, and at `read` the browser is not even started.
+
+**A send is not a send until it has been counted again.** Three things were measured
+on a real negotiation, in September 2026, and each one cost something.
+
+A second process attaching to the same browser times out after twenty seconds, then
+after ninety. So there is no second process: sending goes through the session that is
+already open, as a human gesture.
+
+A click aimed by **position** landed beside the button, because the composer grows
+with a long text and pushes the page down. The message was typed perfectly and
+nothing was sent. So the button is found by its **accessible name**, and a test bans
+from the repository the verbs that would let a position back in.
+
+Hence the rest: after the click, the conversation is read again and the messages are
+counted. `reply` asks you for the count `thread` just gave you, and refuses if that
+count has moved. This is not a politeness, it is what makes "always re-read before
+retrying" **arithmetic**: if an earlier send actually landed, the count moved, and the
+retry is refused by a subtraction.
+
+Each outcome has a name. `not_sent`, nothing left. `duplicate`, it went twice, and
+that is the expensive failure: the counterpart reads eagerness, and it cannot be taken
+back. `unconfirmed`, nobody knows. Anything unclear resolves towards "it may have been
+sent" and never towards "try again", because one of those mistakes is paid in front of
+a real person and the other costs somebody a look.
+
+**The record cannot be rewritten.** Every attempt leaves two lines under one id: one
+before anything is typed, one after the re-read. An attempt with no outcome line is
+therefore the honest minute of "something clicked and never found out", which is
+exactly what you want to find after a crash. The full text is in there, never clipped:
+the exact words are the whole leverage of a negotiation, and a shortened record of
+what you said to a stranger is not a record.
+
+**And an unreadable mailbox is not an empty one.** `threads` returns three distinct
+answers: conversations recognised, a mailbox recognised and holding nothing, or a page
+nobody could read, that last one with the keys the page did expose. From outside, an
+empty mailbox and an unreadable page look identical and mean opposite things;
+confusing them would be the worst mistake this tool could make, because every number
+after it would be wrong without looking wrong. A test forbids it by name.
+
+**A message nobody wrote is not theirs.** Also measured: a conversation carries
+messages the site sends by itself, "your offer was sent", "your payment is confirmed",
+and they arrive flagged exactly like something the other person said. LBC labels them
+`site`, apart from `them` and `YOU`. Without that, an assistant could quote a platform
+notice back to a seller as the seller's own words, which is precisely the untrue
+statement it is told never to make.
+
+**What was measured on the live site, and what was not.** On 5 December 2026, on a
+signed-in session: the mailbox, two conversations checked message for message against
+a journal kept by hand (thirteen messages in the journal, fourteen read: the thirteen
+in order and with the right authors, plus a reply that arrived after the journal ended
+and that nobody had seen), and **one real send**, to the account of the very person
+running the measurement, confirmed by counting: six messages before, seven after, one
+copy only. The three guards that refuse before typing were exercised on the site,
+sending nothing.
+
+That pass contradicted four things the code had assumed, and each would have been a
+wrong answer rather than an error. The mailbox was not at the address assumed. Its
+conversations were not in the page. The first box on a conversation page is the site's
+search bar, not the composer: "the first box that can be typed into" would have typed
+a message into a search for ads. And after the first send, the conversation on disk
+was one message longer than the real one. Each now has its test.
+
+What is **not** measured: the form that opens behind an ad's "Contacter" button. The
+ad's page and the button's name are, without clicking; opening that form on a
+stranger's ad was outside what the person had agreed to. So `contact` goes as far as
+the button with certainty, and past it types nothing unless it finds the box and the
+button it expects, saying what it found instead. `contact(dry=true)` stops at the
+button and clicks nothing.
+
+The day the site changes shape, `threads(debug=true)` and `thread(debug=true)` write
+to disk what the page carried and what it was sent: that is the instrument all of
+this was measured with.
+
 ## What it takes to run
 
 Measured, not estimated, on a six core machine.
@@ -486,8 +803,38 @@ own browser: that alone removes 520 MB.
 
 ## Configuration
 
-Everything has a working default. Set what you need in `compose.yaml` for the
-container, or as environment variables for a Windows install.
+Everything has a working default. Set only what you need.
+
+**In the container**, in `compose.yaml`, as environment variables.
+
+**On a Windows or Mac install**, in a file, because an environment variable is the
+right way to configure a container and the wrong way to configure something somebody
+double clicks. Setting one for a `.app` opened from the Finder is a genuinely
+unpleasant exercise. The file is called `settings.yaml` and it sits next to the
+profile and the searches, where this application already keeps what belongs to it:
+
+| | Where `settings.yaml` goes |
+|---|---|
+| Windows | `%LOCALAPPDATA%\le-bon-container\settings.yaml` |
+| macOS | `~/Library/Application Support/le-bon-container/settings.yaml` |
+| Linux | `~/.local/share/le-bon-container/settings.yaml` |
+
+It does not exist to begin with, and nothing minds its absence. The names are the
+ones in the table below without the prefix, lower case and hyphenated:
+
+```yaml
+lbc:
+  autonomy: read          # a mailbox you can only read
+  talk:
+    threads-per-day: 1
+  pace:
+    call-min-ms: 3000
+```
+
+An environment variable always wins over the file, **setting by setting**: the file
+is for what you want every time, the variable for the once you want something else.
+Setting `autonomy` in the file and starting once with `LBC_AUTONOMY=full` does
+exactly what you would hope, and the file's other values stay where they are.
 
 | Variable | Default | What it is |
 |---|---|---|
@@ -507,6 +854,12 @@ container, or as environment variables for a Windows install.
 | `LBC_PACE_PAGES_MAX` | `20` | Hard stop on pages per collection. |
 | `LBC_PACE_RENDERED_PAGES_MAX` | `3` | Pages per call on the slow way in. |
 | `LBC_MAX_ADS` | `2000` | Hard stop on ads per search. |
+| `LBC_AUTONOMY` | `full` | What messaging may do: `read`, `reply` or `full`. The shipped value sends. |
+| `LBC_TALK_THREADS_PER_DAY` | `3` | Conversations **opened** per day. Never a cap on replies. |
+| `LBC_TALK_CONFIRM_WAIT_MS` | `15000` | How long to re-read a conversation before calling a send unconfirmed. |
+| `LBC_TALK_QUIET_MINUTES` | `60` | Under this, replying is flagged rather than refused. |
+| `LBC_TALK_SEND_BUTTON_NAMES` | `Envoyer mon message,…` | The names accepted for the send button. The first is measured. |
+| `LBC_TALK_COMPOSER_NAMES` | `Ecrire mon message,…` | The names accepted for the box a message is typed into. The first is measured, spelled the way the site spells it. |
 | `SERVER_PORT` | `8788` | Where MCP listens, over HTTP. |
 
 And one command line argument, `--stdio`, which replaces the HTTP server with a
@@ -547,6 +900,35 @@ your home.
 The raw object is what gets stored, not a compact view. The full description is in
 there anyway, and recomputing the view on read avoids stale columns the day the
 formula changes.
+
+Conversations live beside that, in `/data/.talk`, and not inside a search: a
+conversation outlives the search that found the ad, and forgetting a search must not
+take one with it.
+
+```
+/data/.talk/
+  opened.tsv      date, time, ad, conversation. Append only, and it IS the daily counter.
+  sent.jsonl      every attempt, confirmed or not, in full. Append only.
+  convos.tsv      the number to conversation registry, which is why numbers never move
+  last-inbox.json   only on threads(debug=true): what the page carried and what it was sent
+  last-thread.json  the same for thread(debug=true)
+  <conversation>/
+    thread.json     the ad, the counterpart, the address, the state of the last read
+    messages.jsonl  one line per message ever seen, numbered, with who wrote it. Append only.
+    seen.tsv        message key to number
+    live.txt        the messages the site held at its last complete reading
+```
+
+What is shown and counted is the conversation as the site last gave it whole, not
+everything that ever passed through here. The count is what a reply is checked
+against, so it has to be the site's: a message written to disk twice must not make
+the conversation look longer than it is. Nothing is thrown away for all that, and a
+number is never handed out again.
+
+The daily count is never stored as a number: it is counted by reading the lines of a
+file that only grows. A derived count cannot drift, cannot be double counted by a
+crash between two writes, and survives a restart for free. Exactly the reasoning that
+makes `seen.tsv` **be** the numbering rather than a cache of it.
 
 **The pace is set in the compose file.** These are the numbers that decide whether
 the site treats you as a visitor or as a nuisance. The defaults come from a browser
@@ -594,13 +976,25 @@ other four, saving 155 MB; the Windows install does the same sort and goes from
 
 ## Roadmap
 
-**Messaging over MCP**, reading and replying, so an assistant can carry a
-negotiation on a single item by itself. The line to hold is depth against breadth:
-many messages in one thread is a negotiation, many threads with strangers is spam.
-So the caps will sit on threads opened per day rather than on replies, autonomy
-will be an explicit level rather than a default, everything sent will be logged,
-and the rule that an assistant never states a fact that is not true belongs in the
-tool description where it will actually be read.
+**Measuring a first contact all the way.** Reading and replying are proven on the live
+site. Opening a conversation from an ad is proven as far as the "Contacter" button and
+no further: it takes a real first message, written to somebody one actually means to
+write to, to see the form and confirm the send by counting.
+
+One reversal, worth stating rather than leaving to be discovered: this roadmap said
+autonomy would be "an explicit level rather than a default". The shipped level sends. A
+tool built to negotiate and shipped mute does not negotiate, and the friction would
+have landed on the one person who had already decided. The cap on conversations opened
+got tighter in exchange, because it is now the only barrier in front of the
+irreversible.
+
+**Paging a mailbox and a conversation.** LBC reads what the page loads when it opens:
+the site announces pages of fifty messages, and one page of the list. Past that it
+**says so** rather than pretending. A list that goes on returns a `!!` line, and a
+conversation longer than its first page can be read but refuses a reply, because a
+partial count cannot confirm a send. Scrolling the way a person does would lift that
+limit. And **attachments and photos** in a conversation, which are not read at all
+today.
 
 **Slimming the image.** 2.2 GB is what a real browser costs, but some of it
 comes back. A variant without the viewer removes 520 MB for anyone attaching to
@@ -621,6 +1015,14 @@ session, at a human pace, and reads pages you could open yourself. Automated
 access is against the site's terms of use, so what you do with it is on you. Keep
 it to your own searches and your own conversations: there is deliberately no way
 to message many people at once, and there never will be.
+
+That sentence was an intention for as long as there was no messaging. Now that there
+is, three things hold it up: one conversation per ad and for good, a cap on
+conversations opened rather than on replies, and no loop anywhere in the send path,
+which a test checks. Plus one rule no code can hold up for you, written where an
+assistant re-reads it at every turn: never state a fact that is not true. The only
+facts in a negotiation are what the other person wrote to you and what their own
+photos show.
 
 ## Licence
 

@@ -25,6 +25,17 @@ spring:
           If a tool answers with a wall, a human has to pass the check once in the browser.
           Say so and stop: do not retry in a loop, and there is nothing to work around.
 
+          The messaging tools write to real people. Never state a fact that is not true: cite
+          only what the counterpart wrote to you, or what their own photos show.
+
+          Do not reply in the same turn as their message. Frequency is how a counterpart judges
+          interest, and that was measured, not assumed.
+
+          A send is only a send once a re-read confirms it. If one comes back unconfirmed,
+          assume it may have landed, say so, and stop. Never send the same message twice.
+
+          threads answering unknown_structure is not an empty mailbox. Report it as unreadable.
+
 server:
   port: 8788
 

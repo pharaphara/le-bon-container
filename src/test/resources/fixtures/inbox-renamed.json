@@ -1,0 +1,35 @@
+{
+  "view": "mc",
+  "threads": [
+    {
+      "threadId": "c-7781",
+      "itemId": "1000000001",
+      "link": "/messagerie/c-7781",
+      "counterpart": "Camille",
+      "lastMessageAt": "2026-03-10 18:00:00",
+      "discussions": [
+        {
+          "messageId": "m-13",
+          "sentAt": "2026-03-10 18:00:00",
+          "direction": "outbound",
+          "texte": "Merci pour le geste, je l'apprécie. 370 € dépasse mon budget ; mon offre à 300 € reste valable si vous ne trouvez pas preneur."
+        }
+      ]
+    },
+    {
+      "threadId": "c-2104",
+      "itemId": "1000000002",
+      "link": "/messagerie/c-2104",
+      "counterpart": "Dominique",
+      "lastMessageAt": "2026-03-01 17:31:00",
+      "discussions": [
+        {
+          "messageId": "m-4",
+          "sentAt": "2026-03-01 17:31:00",
+          "direction": "inbound",
+          "texte": "Il ne vous reste plus qu'à convenir d'un rendez-vous"
+        }
+      ]
+    }
+  ]
+}

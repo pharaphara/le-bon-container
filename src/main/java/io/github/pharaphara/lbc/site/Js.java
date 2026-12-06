@@ -120,6 +120,87 @@ final class Js {
             }""";
 
     /**
+     * The page's own data, pruned, for a page whose shape nobody has measured.
+     *
+     * <p>The search payload has a known path, so {@link #PAYLOAD} walks straight to
+     * it. A mailbox does not: its shape is exactly the thing that has not been
+     * measured, so the whole of {@code pageProps} comes back and the recognising
+     * happens in Java, where a frozen sample can pin it.
+     *
+     * <p>Pruned on the way out, and the pruning is reported rather than silent. A
+     * long string becomes its own length and a long array is cut, because a mailbox
+     * can carry whole message histories and none of that needs to cross a process
+     * boundary twice. {@code pruned} says how many times it happened, so a reading
+     * that came back thin can never be mistaken for a page that was thin.
+     */
+    static final String NEXT_DATA = """
+            () => {
+              const n = document.getElementById('__NEXT_DATA__');
+              if (!n) return {missing: true, keys: [], props: null, pruned: 0};
+              let pp;
+              try { pp = (JSON.parse(n.textContent).props || {}).pageProps; }
+              catch (e) { return {missing: true, keys: [], props: null, pruned: 0}; }
+              if (!pp || typeof pp !== 'object') {
+                return {missing: true, keys: [], props: null, pruned: 0};
+              }
+              let pruned = 0;
+              const prune = (x, depth) => {
+                if (depth > 24 || x === null || typeof x !== 'object') {
+                  if (typeof x === 'string' && x.length > 4000) { pruned++; return x.length + ' chars'; }
+                  return x;
+                }
+                if (Array.isArray(x)) {
+                  const cut = x.length > 200;
+                  if (cut) pruned++;
+                  return (cut ? x.slice(0, 200) : x).map((v) => prune(v, depth + 1));
+                }
+                const out = {};
+                for (const k of Object.keys(x)) out[k] = prune(x[k], depth + 1);
+                return out;
+              };
+              const props = prune(pp, 0);
+              return {missing: false, keys: Object.keys(pp), props: props, pruned: pruned};
+            }""";
+
+    /**
+     * What a page offers to type into and click, by name.
+     *
+     * <p>Reads and only reads: it types nothing and clicks nothing. It exists
+     * because of one measured failure. A click aimed at a button by its position
+     * once landed beside it, since the composer grows with a long text and pushes
+     * the page down, and the message was typed perfectly and never sent. So the
+     * send button is found by its accessible NAME, and this is what reports which
+     * names a page actually has when none of the expected ones is there.
+     */
+    static final String COMPOSER = """
+            () => {
+              const seen = (el) => {
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.visibility !== 'hidden'
+                       && s.display !== 'none';
+              };
+              const name = (el) => (el.getAttribute('aria-label')
+                || el.getAttribute('title') || el.getAttribute('placeholder')
+                || (el.innerText || '').trim() || el.getAttribute('name') || '').slice(0, 80);
+              const boxes = [];
+              for (const el of document.querySelectorAll(
+                      'textarea, input[type=text], [contenteditable=true], [role=textbox]')) {
+                if (!seen(el)) continue;
+                boxes.push({name: name(el), tag: el.tagName.toLowerCase(),
+                            editable: el.isContentEditable === true,
+                            value: (el.value !== undefined ? el.value : el.innerText || '').slice(0, 400)});
+              }
+              const buttons = [];
+              for (const el of document.querySelectorAll('button, [role=button], input[type=submit]')) {
+                if (!seen(el)) continue;
+                const t = name(el);
+                if (t) buttons.push(t);
+              }
+              return {boxes: boxes, buttons: buttons, title: document.title};
+            }""";
+
+    /**
      * What the site answers for one category id.
      *
      * <p>Every label on the page is read, not just the first one: some ids are
