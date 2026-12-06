@@ -15,15 +15,52 @@ browser, over [MCP](https://modelcontextprotocol.io).
 
 ![build](https://github.com/pharaphara/le-bon-container/actions/workflows/build.yml/badge.svg)
 
-An application to install on your machine, or a container if you prefer. Nine
-tools, and results an assistant can actually work with: market markers first, a
-compact table next, the full detail on disk, and ad numbers that never move.
+You talk to your assistant in plain words, and it uses leboncoin the way you would,
+in a real browser and with your own session. It can **take the measure of a market**,
+**dig into an ad**, **read your messages** and **answer in a conversation**, well
+enough to carry a negotiation on one item.
+
+An application to install on your machine, or a container if you prefer. Fourteen
+tools, and answers written to be read by an assistant: the markers first, a compact
+table next, the full detail on disk, and numbers that never move.
+
+**Using it**
+[What you can do with it](#what-you-can-do-with-it) ·
+[Three ways to run it](#three-ways-to-run-it) ·
+[The tools](#the-tools)
+
+**Installing it**
+[Installing it](#installing-it) ·
+[Connecting a client](#connecting-a-client) ·
+[Configuration](#configuration)
+
+**Understanding it**
+[How it works](#how-it-works) ·
+[Messaging, and what it refuses to do](#messaging-and-what-it-refuses-to-do) ·
+[No disguise](#no-disguise-ever) ·
+[Roadmap](#roadmap)
+
+## What you can do with it
+
+Six uses, from the most common to the most committing. For each: what you say, what
+the assistant calls, and what comes back. The examples are in the format of the real
+answers, sometimes shortened, with invented contents.
+
+Categories and filter values take the site's own words ("Voitures", "électrique",
+"particulier"). The tools answer in English, like the code. Only the documentation
+comes in two languages.
+
+### 1. Taking the measure of a market
+
+> "What does a second hand electric mountain bike go for around Rodez, under
+> 1,500 euros?"
+
+The assistant calls `search`, which brings back a hundred ads for one page render and
+one call, then `stats` if it wants a median price per brand or per year.
 
 ```
-search "vtt electrique", place 12, price max 1500
-
 search "vtt-electrique-8778" | 47 announced | 46 collected | 1 calls
-prices: median 915 EUR, middle half 500 EUR to 1 250 EUR, range 30 EUR to 1 500 EUR
+prices: median 915 €, middle half 500 € to 1 250 €, range 30 € to 1 500 €
 market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 ---
   n      price  place              age   by   title
@@ -34,6 +71,143 @@ market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 !! condition the site applied: global_BDC
 - more: results(offset=25) for the remaining 21
 ```
+
+What matters is above the table: the median, the middle half of the prices, the
+median age of the ads, and how many were bumped back to the top, which says an asking
+price is not working. Lines starting with `!!` say what the site did with your
+request without telling you.
+
+### 2. Sorting and digging, without asking the site again
+
+> "Show me only private sellers under 1,000, cheapest first. And give me the detail
+> of number 7."
+
+`results` filters and sorts what is already on disk, as many times as you like. `ad`
+returns everything the site knows about one ad: the whole description, the
+attributes, the seller, the photo count. **Neither touches the network**, because the
+list of results already carries all of it. And 7 stays 7: a number is given the first
+time an ad is seen and never changes, even after a sort.
+
+### 3. Checking an ad is still what it was
+
+> "Is number 7 still for sale, and at the same price?"
+
+`ad(number=7, refresh=true)` goes back to the ad's page and says what changed since
+it was collected:
+
+```
+!! changed since it was collected: price: 1 050 € becomes 950 €
+```
+
+That is the only thing a visit adds: whether the price moved, or whether it sold.
+
+### 4. Reading your messages
+
+> "Has anybody answered me?"
+
+`threads` lists the conversations of the account signed into the browser:
+
+```
+read from the site | 2 conversations | autonomy: full | 0 of 3 new conversations used today
+---
+  n  with                 read    last  by     about
+  1  Camille                 -     3 h  ?      Table en chêne avec rallonges
+  2  Dominique               4    12 j  YOU    Lampe de bureau
+```
+
+Then `thread(number=1)` opens one, every message labelled with who wrote it:
+
+```
+with Camille | ad 1000000001 | 4 messages
+about: Table en chêne avec rallonges
+[1] YOU   2026-03-02T15:20:09+0000
+    Bonjour, votre table est-elle toujours disponible ?
+[2] them  2026-03-02T15:21:27+0000
+    Bonjour, oui toujours disponible. On l'a depuis six ans.
+[3] YOU   2026-03-10T15:59:47+0000
+    Merci. Mon offre à 300 € reste valable si vous ne trouvez pas preneur.
+[4] them  2026-03-10T18:25:24+0000
+    D'accord, bonne soirée
+they wrote last, about 3 h ago.
+- to answer: reply(number=1, seen=4, text=…)
+- facts here are only what they wrote to you and what their own photos show.
+```
+
+Three labels, and the third matters: `YOU`, `them`, and `site` for the messages the
+platform sends by itself ("your offer was sent"). Those are nobody's words, and the
+assistant must not quote them as if they were.
+
+### 5. Answering, and carrying a negotiation
+
+> "Tell her I can come by on Saturday morning if that suits her."
+
+`reply` sends **one** message in a conversation that exists:
+
+```
+reply | ok | 4 to 5 messages | 27772 ms
+sent, one copy only. The conversation now has 5 messages.
+```
+
+The message is typed into the page, the button is clicked by its name, then the
+conversation is read again and the messages are counted: it is that count which says
+"sent", not the click. The tool refuses by itself in three cases, before typing
+anything: when the last message is already yours (two in a row reads as eagerness),
+when the conversation has moved since you read it, or when that exact text has just
+gone out. `sent` shows everything that ever left, in full, failures included.
+
+One rule no code can keep on the assistant's behalf, written where it re-reads it at
+every turn: **never state a fact that is not true.** No invented competitor, no
+invented deadline. The only facts in a negotiation are what the other person wrote
+and what their own photos show.
+
+### 6. Writing to a seller for the first time
+
+> "Ask the seller of ad 3 whether it is still available."
+
+`contact` opens **one** conversation about an ad. It is the only capped tool: three
+new conversations a day, never twice about the same ad, because many messages in one
+thread is a negotiation and many threads opened with strangers is spam.
+
+It is also the least proven, and you should know it: reading and replying were
+measured end to end on the live site, while a first contact is measured as far as the
+"Contacter" button and no further. Start with `contact(dry=true)`, which goes as far
+as the button and clicks nothing. The detail is in [what was measured and what was
+not](#messaging-and-what-it-refuses-to-do).
+
+### And when something is off
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `state: wall` | The site wants proof there is a human. | Open the browser, pass the check by hand, run it again. Do not insist. |
+| A search comes back too wide | The site ignored a filter without saying so. | `filters` compares the address asked for with what the site kept of it. |
+| `unknown_structure` | A page was not recognised. **This is not an empty mailbox.** | Run it again with `debug=true`, which writes down what the page carried. |
+| `not_sent` | The click happened and nothing left. | Read the conversation again, then retry. |
+| `unconfirmed` | The message may have gone out. | Look at the conversation with your own eyes. **Do not send it again.** |
+| "access temporarily restricted" | The site has put the address on the naughty step. | Stop and wait. Clicking changes nothing. |
+
+`status` says how everything is wired, and `status(browser=true)` asks the browser
+what it announces about itself.
+
+## Three ways to run it
+
+The same tool, three installs, depending on where you want the browser to live.
+
+| | On your own computer | In a container, at home | With your own browser |
+|---|---|---|---|
+| Who it is for | You alone, on your machine. | A server, a NAS, several clients. | Anyone who already has a signed-in Chromium somewhere. |
+| What gets installed | An `.msi` or a `.dmg`, about 100 MB. | `docker compose up -d`, a 2.2 GB image. | Either, plus `LBC_CDP_URL`. |
+| The browser | The Chrome or Edge already on the machine. | A Chromium inside the container. | Yours, with its session. |
+| Where to pass the check | In the window that opens. | At <http://localhost:7900>. | In your browser. |
+| How the assistant talks to it | It starts it itself (`--stdio`). | Over HTTP, on port 8788. | Depends on the install chosen. |
+| Stays running | For the length of the conversation. | All the time, session kept warm. | Depends on the install chosen. |
+| Where a setting goes | `settings.yaml` | `compose.yaml` | Either. |
+
+If in doubt: on your computer if you use it now and then, in a container if several
+assistants must share one session or if you want it running with your machine off.
+
+In all three, **one thing is yours to do, once**: open the browser, pass the anti
+robot check if one appears, and sign in to your account if you want messaging. The
+profile remembers it afterwards.
 
 ## Installing it
 
@@ -72,7 +246,7 @@ they do not recognise.
 
 **3. Tell your assistant where to find it.**
 
-This tool does not drive itself: it hands nine tools to an assistant that speaks
+This tool does not drive itself: it hands fourteen tools to an assistant that speaks
 [MCP](https://modelcontextprotocol.io), the Claude desktop app for instance. In
 your assistant's MCP servers configuration, add this.
 
@@ -322,22 +496,45 @@ second.
 
 ## The tools
 
-| Tool | What it does |
-|---|---|
-| `search` | Collect a search. One page render, then paging by data calls. Returns markers, then a table. |
-| `results` | Re-read what was collected: filter and sort, offline, as often as you like. |
-| `ad` | Everything about one ad, with no network. `refresh=true` checks the site again. |
-| `stats` | The market in numbers, optionally grouped by brand, year, city or seller. |
-| `filters` | What the site kept of a search url, and what it quietly threw away. |
-| `categories` | List the 45 measured categories, or probe any id on the spot. |
-| `searches` | What is on disk, and which search the other tools default to. |
-| `forget` | Delete a search and its ads. |
-| `status` | How the container is wired, and where to click if a wall appears. |
-| `threads` | The conversations in the mailbox, recognised by their shape. |
-| `thread` | One conversation, every message, each labelled who wrote it. |
-| `reply` | One message in a conversation that exists. One gesture, one click, no retry. |
-| `contact` | Opens **one** conversation about an ad. The only capped tool. |
-| `sent` | Everything that ever left here, in full, failures included. |
+Fourteen, grouped by what they are for. The right hand column says what a call costs
+the site, because that is what decides whether it can be repeated without a thought.
+
+**Searching and comparing**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `search` | Collects a search. Returns the market markers, then a table. | One page render, then one call per hundred ads. |
+| `results` | Re-reads what was collected: filter, sort, page. | Nothing. |
+| `ad` | Everything about one ad. `refresh=true` goes back to see whether the price moved. | Nothing, or one render with `refresh`. |
+| `stats` | The market in numbers, optionally by brand, year, city or seller. | Nothing. |
+| `filters` | What the site kept of a search address, and what it quietly threw away. | One render. |
+| `categories` | The 45 measured categories, or a probe of one id. | Nothing, or one render per probe. |
+
+**Reading your messages**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `threads` | The conversations in the mailbox: with whom, about which ad, since when. | One render, or nothing with `offline`. |
+| `thread` | One conversation, every message, each labelled with who wrote it. | One render, or nothing with `offline`. |
+
+**Writing**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `reply` | **One** message in a conversation that exists. One click, no retry. | One render, the send, one re-read. |
+| `contact` | Opens **one** conversation about an ad. The only capped tool. | One render, the send, one re-read. |
+| `sent` | Everything that ever left here, in full, failures included. | Nothing. |
+
+**Housekeeping**
+
+| Tool | What it does | What it asks of the site |
+|---|---|---|
+| `searches` | The searches on disk, and the one the other tools default to. | Nothing. |
+| `forget` | Deletes a search and its ads. Conversations are never touched. | Nothing. |
+| `status` | How everything is wired, and where to click if a wall appears. | Nothing. |
+
+`reply` and `contact` take `dry=true`: every check is run, the box and the button are
+found and named, and nothing is sent.
 
 ## How it works
 

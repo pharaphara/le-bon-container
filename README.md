@@ -15,16 +15,53 @@ vrai navigateur, à travers [MCP](https://modelcontextprotocol.io).
 
 ![build](https://github.com/pharaphara/le-bon-container/actions/workflows/build.yml/badge.svg)
 
+Vous parlez à votre assistant en français, il se sert de Leboncoin comme vous le
+feriez, dans un vrai navigateur et avec votre propre session. Il sait **sonder un
+marché**, **creuser une annonce**, **lire votre messagerie** et **répondre dans une
+conversation**, assez bien pour mener une négociation sur un objet.
+
 Une application à installer sur votre machine, ou un conteneur si vous préférez.
-Neuf outils, et des résultats exploitables par un assistant : les repères de marché
-d'abord, un tableau compact ensuite, le détail complet sur le disque, et des
-numéros d'annonces qui ne bougent jamais.
+Quatorze outils, et des réponses faites pour être lues par un assistant : les repères
+d'abord, un tableau compact ensuite, le détail complet sur le disque, et des numéros
+qui ne bougent jamais.
+
+**S'en servir**
+[Ce qu'on peut en faire](#ce-quon-peut-en-faire) ·
+[Trois façons de l'utiliser](#trois-façons-de-lutiliser) ·
+[Les outils](#les-outils)
+
+**L'installer**
+[Installation](#installation) ·
+[Brancher un client](#brancher-un-client) ·
+[Configuration](#configuration)
+
+**Comprendre**
+[Comment ça marche](#comment-ça-marche) ·
+[La messagerie, et ce qu'elle refuse de faire](#la-messagerie-et-ce-quelle-refuse-de-faire) ·
+[Aucun déguisement](#aucun-déguisement-jamais) ·
+[Feuille de route](#feuille-de-route)
+
+## Ce qu'on peut en faire
+
+Six usages, du plus courant au plus engageant. Pour chacun : ce que vous dites, ce
+que l'assistant appelle, et ce qui revient. Les exemples sont dans le format
+des réponses, parfois raccourcies, avec des contenus inventés.
+
+Les catégories et les valeurs de filtres se disent avec les mots du site
+(« Voitures », « électrique », « particulier »). Les outils répondent en anglais,
+comme le code. Seule la documentation est bilingue.
+
+### 1. Prendre la température d'un marché
+
+> « Combien se vend un VTT électrique d'occasion autour de Rodez, à moins de
+> 1 500 € ? »
+
+L'assistant appelle `search`, qui ramène une centaine d'annonces en un rendu de page
+et un appel, puis `stats` s'il veut un prix médian par marque ou par année.
 
 ```
-search "vtt electrique", place 12, price max 1500
-
 search "vtt-electrique-8778" | 47 announced | 46 collected | 1 calls
-prices: median 915 EUR, middle half 500 EUR to 1 250 EUR, range 30 EUR to 1 500 EUR
+prices: median 915 €, middle half 500 € to 1 250 €, range 30 € to 1 500 €
 market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 ---
   n      price  place              age   by   title
@@ -36,10 +73,148 @@ market: 45 private, 1 pro, median age 118 d, 6 bumped since first posted
 - more: results(offset=25) for the remaining 21
 ```
 
-Les catégories et les valeurs de filtres se disent avec les mots du site
-(« Voitures », « électrique », « particulier »). Les outils répondent en anglais,
-comme le code. Seule la documentation est
-bilingue.
+Ce qui compte est au-dessus du tableau : la médiane, la moitié centrale des prix,
+l'âge médian des annonces, et combien ont été remontées, ce qui dit qu'un prix
+demandé ne passe pas. Les lignes `!!` disent ce que le site a fait de votre demande
+sans vous prévenir.
+
+### 2. Trier et creuser, sans rien redemander au site
+
+> « Montre-moi seulement les particuliers à moins de 1 000 €, du moins cher au plus
+> cher. Et détaille-moi le 7. »
+
+`results` filtre et trie ce qui est déjà sur le disque, autant de fois qu'on veut.
+`ad` rend tout ce que le site sait d'une annonce : description entière, attributs,
+vendeur, nombre de photos. **Aucun des deux ne touche au réseau**, parce que la liste
+des résultats porte déjà tout. Et le 7 reste le 7 : un numéro est donné la première
+fois qu'une annonce est vue et ne change plus, même après un tri.
+
+### 3. Vérifier qu'une annonce tient toujours
+
+> « Le 7 est-il encore en vente, et au même prix ? »
+
+`ad(number=7, refresh=true)` retourne voir la page de l'annonce et dit ce qui a
+changé depuis la collecte :
+
+```
+!! changed since it was collected: price: 1 050 € becomes 950 €
+```
+
+C'est la seule chose qu'une visite apprend en plus : si le prix a bougé, ou si c'est
+vendu.
+
+### 4. Lire sa messagerie
+
+> « Est-ce que quelqu'un m'a répondu ? »
+
+`threads` liste les conversations du compte connecté dans le navigateur :
+
+```
+read from the site | 2 conversations | autonomy: full | 0 of 3 new conversations used today
+---
+  n  with                 read    last  by     about
+  1  Camille                 -     3 h  ?      Table en chêne avec rallonges
+  2  Dominique               4    12 j  YOU    Lampe de bureau
+```
+
+Puis `thread(number=1)` ouvre une conversation, chaque message étiqueté par son
+auteur :
+
+```
+with Camille | ad 1000000001 | 4 messages
+about: Table en chêne avec rallonges
+[1] YOU   2026-03-02T15:20:09+0000
+    Bonjour, votre table est-elle toujours disponible ?
+[2] them  2026-03-02T15:21:27+0000
+    Bonjour, oui toujours disponible. On l'a depuis six ans.
+[3] YOU   2026-03-10T15:59:47+0000
+    Merci. Mon offre à 300 € reste valable si vous ne trouvez pas preneur.
+[4] them  2026-03-10T18:25:24+0000
+    D'accord, bonne soirée
+they wrote last, about 3 h ago.
+- to answer: reply(number=1, seen=4, text=…)
+- facts here are only what they wrote to you and what their own photos show.
+```
+
+Trois étiquettes, et la troisième compte : `YOU`, `them`, et `site` pour les messages
+que la plateforme envoie d'elle-même (« votre offre a bien été envoyée »). Ceux-là ne
+sont les mots de personne, et l'assistant ne doit pas les citer comme tels.
+
+### 5. Répondre, et tenir une négociation
+
+> « Réponds-lui que je passe samedi matin si ça lui va. »
+
+`reply` envoie **un** message dans une conversation qui existe :
+
+```
+reply | ok | 4 to 5 messages | 27772 ms
+sent, one copy only. The conversation now has 5 messages.
+```
+
+Le message est tapé dans la page, le bouton est cliqué par son nom, puis la
+conversation est relue et les messages recomptés : c'est ce recomptage qui dit
+« envoyé », pas le clic. L'outil refuse de lui-même dans trois cas, avant de taper
+quoi que ce soit : si le dernier message est déjà le vôtre (deux d'affilée, ça se lit
+comme de l'empressement), si la conversation a bougé depuis votre lecture, ou si ce
+texte exact vient déjà de partir. `sent` montre tout ce qui est parti d'ici, texte
+intégral, échecs compris.
+
+Une règle qu'aucun code ne peut tenir à la place de l'assistant, et qui est écrite
+là où il la relit à chaque tour : **on n'énonce jamais un fait faux.** Pas de
+concurrent inventé, pas de délai inventé. Les seuls faits d'une négociation sont ce
+que l'autre a écrit et ce que montrent ses photos.
+
+### 6. Écrire à un vendeur pour la première fois
+
+> « Demande au vendeur de l'annonce 3 si elle est toujours disponible. »
+
+`contact` ouvre **une** conversation sur une annonce. C'est le seul outil plafonné :
+trois nouvelles conversations par jour, jamais deux fois la même annonce, parce que
+beaucoup de messages dans un fil c'est une négociation et beaucoup de fils ouverts
+chez des inconnus c'est du spam.
+
+C'est aussi le moins éprouvé, et autant le savoir : lire et répondre ont été mesurés
+de bout en bout sur le vrai site, alors que le premier contact l'est jusqu'au bouton
+« Contacter » et pas au-delà. Commencez par `contact(dry=true)`, qui va jusqu'au
+bouton et ne clique sur rien. Le détail est dans [ce qui a été mesuré et ce qui ne
+l'a pas été](#la-messagerie-et-ce-quelle-refuse-de-faire).
+
+### Et quand quelque chose cloche
+
+| Ce que vous voyez | Ce que ça veut dire | Quoi faire |
+|---|---|---|
+| `state: wall` | Le site demande de prouver qu'on est humain. | Ouvrir le navigateur, passer le contrôle à la main, relancer. Ne pas insister. |
+| Une recherche revient trop large | Le site a ignoré un filtre sans le dire. | `filters` compare l'adresse demandée à ce que le site en a gardé. |
+| `unknown_structure` | Une page n'a pas été reconnue. **Ce n'est pas une boîte vide.** | Relancer avec `debug=true`, qui écrit ce que la page portait. |
+| `not_sent` | Le clic a eu lieu et rien n'est parti. | Relire la conversation, puis réessayer. |
+| `unconfirmed` | L'envoi est peut-être parti. | Regarder la conversation de ses yeux. **Ne pas renvoyer.** |
+| « accès temporairement restreint » | Le site a mis l'adresse au coin. | Arrêter, attendre. Cliquer n'y change rien. |
+
+`status` dit comment tout est câblé, et `status(browser=true)` demande au navigateur
+ce qu'il annonce de lui-même.
+
+## Trois façons de l'utiliser
+
+Le même outil, trois installations, selon l'endroit où vous voulez que le navigateur
+vive.
+
+| | Sur votre ordinateur | En conteneur, à la maison | Avec votre propre navigateur |
+|---|---|---|---|
+| Pour qui | Vous seul, sur votre poste. | Un serveur, un NAS, plusieurs clients. | Qui a déjà un Chromium connecté quelque part. |
+| Ce qu'on installe | Un `.msi` ou un `.dmg`, environ 100 Mo. | `docker compose up -d`, une image de 2,2 Go. | L'un ou l'autre, plus `LBC_CDP_URL`. |
+| Le navigateur | Le Chrome ou l'Edge déjà sur la machine. | Un Chromium dans le conteneur. | Le vôtre, avec sa session. |
+| Où passer le contrôle | Dans la fenêtre qui s'ouvre. | Sur <http://localhost:7900>. | Dans votre navigateur. |
+| Comment l'assistant lui parle | Il le lance lui-même (`--stdio`). | En HTTP, sur le port 8788. | Selon l'installation choisie. |
+| Reste allumé | Le temps de la conversation. | Tout le temps, session au chaud. | Selon l'installation choisie. |
+| Où mettre un réglage | `settings.yaml` | `compose.yaml` | L'un ou l'autre. |
+
+Dans le doute : sur votre ordinateur si vous vous en servez de temps en temps, en
+conteneur si plusieurs assistants doivent partager la même session ou si vous voulez
+qu'il tourne sans votre poste allumé.
+
+Dans les trois cas, **une chose vous revient, une fois** : ouvrir le navigateur,
+passer le contrôle anti-robot s'il apparaît, et vous connecter à votre compte si vous
+voulez la messagerie. Le profil s'en souvient ensuite.
 
 ## Installation
 
@@ -80,7 +255,7 @@ comme n'importe quel programme qu'ils ne connaissent pas.
 
 **3. Dites à votre assistant où le trouver.**
 
-Cet outil ne se pilote pas tout seul : il met neuf outils à la disposition d'un
+Cet outil ne se pilote pas tout seul : il met quatorze outils à la disposition d'un
 assistant qui sait parler [MCP](https://modelcontextprotocol.io), Claude en
 application de bureau par exemple. Dans la configuration des serveurs MCP de votre
 assistant, ajoutez ceci.
@@ -346,22 +521,45 @@ que d'en ouvrir un deuxième.
 
 ## Les outils
 
-| Outil | Ce qu'il fait |
-|---|---|
-| `search` | Collecte une recherche. Un rendu de page, puis la pagination par appels de données. Rend les repères, puis un tableau. |
-| `results` | Relit ce qui a été collecté : filtrer et trier, hors ligne, autant de fois qu'on veut. |
-| `ad` | Tout sur une annonce, sans réseau. `refresh=true` va revérifier sur le site. |
-| `stats` | Le marché en chiffres, éventuellement groupé par marque, année, ville ou vendeur. |
-| `filters` | Ce que le site a retenu d'une URL de recherche, et ce qu'il a jeté en silence. |
-| `categories` | Les 45 catégories mesurées, ou le sondage d'un identifiant à la demande. |
-| `searches` | Ce qui est sur le disque, et la recherche que les autres outils visent par défaut. |
-| `forget` | Supprime une recherche et ses annonces. |
-| `status` | Comment le conteneur est câblé, et où cliquer si un mur apparaît. |
-| `threads` | Les conversations de la boîte, reconnues par leur forme. |
-| `thread` | Une conversation, tous ses messages, chacun étiqueté qui l'a écrit. |
-| `reply` | Un message dans une conversation qui existe. Un geste, un clic, aucune reprise. |
-| `contact` | Ouvre **une** conversation sur une annonce. Le seul outil plafonné. |
-| `sent` | Tout ce qui est parti d'ici, texte intégral, échecs compris. |
+Quatorze, rangés par ce qu'on en fait. La colonne de droite dit ce que l'appel coûte
+au site, parce que c'est ce qui décide si l'on peut le répéter sans y penser.
+
+**Chercher et comparer**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `search` | Collecte une recherche. Rend les repères de marché, puis un tableau. | Un rendu de page, puis un appel par centaine d'annonces. |
+| `results` | Relit ce qui a été collecté : filtrer, trier, paginer. | Rien. |
+| `ad` | Tout sur une annonce. `refresh=true` retourne voir si le prix a bougé. | Rien, ou un rendu avec `refresh`. |
+| `stats` | Le marché en chiffres, éventuellement par marque, année, ville ou vendeur. | Rien. |
+| `filters` | Ce que le site a retenu d'une adresse de recherche, et ce qu'il a jeté en silence. | Un rendu. |
+| `categories` | Les 45 catégories mesurées, ou le sondage d'un identifiant. | Rien, ou un rendu par sondage. |
+
+**Lire ses messages**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `threads` | Les conversations de la boîte : avec qui, sur quelle annonce, depuis quand. | Un rendu, ou rien avec `offline`. |
+| `thread` | Une conversation, tous ses messages, chacun étiqueté par son auteur. | Un rendu, ou rien avec `offline`. |
+
+**Écrire**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `reply` | **Un** message dans une conversation qui existe. Un clic, aucune reprise. | Un rendu, l'envoi, une relecture. |
+| `contact` | Ouvre **une** conversation sur une annonce. Le seul outil plafonné. | Un rendu, l'envoi, une relecture. |
+| `sent` | Tout ce qui est parti d'ici, texte intégral, échecs compris. | Rien. |
+
+**Tenir la maison**
+
+| Outil | Ce qu'il fait | Ce que ça demande au site |
+|---|---|---|
+| `searches` | Les recherches sur le disque, et celle que les autres outils visent par défaut. | Rien. |
+| `forget` | Supprime une recherche et ses annonces. Les conversations ne sont jamais touchées. | Rien. |
+| `status` | Comment tout est câblé, et où cliquer si un mur apparaît. | Rien. |
+
+`reply` et `contact` acceptent `dry=true` : toutes les vérifications sont faites, la
+zone de saisie et le bouton sont trouvés et nommés, et rien n'est envoyé.
 
 ## Comment ça marche
 
